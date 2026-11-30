@@ -11,6 +11,7 @@ const {
   defineString,
   defineBoolean,
 } = require("firebase-functions/params");
+const credentials = require("./paymentCredentials");
 const logger = require("firebase-functions/logger");
 const D = require("./paymentDomain");
 const { createPaymentService } = require("./paymentService");
@@ -59,7 +60,10 @@ module.exports = function paymentFunctions({
         return keyId.value();
       },
       get keySecret() {
-        return keySecret.value();
+        return credentials.readSecret(keySecret.value()).current;
+      },
+      get previousKeys() {
+        return credentials.readSecret(keySecret.value()).previousKeys || {};
       },
       mode: mode.value(),
       enabled: enabled.value(),
@@ -88,7 +92,7 @@ module.exports = function paymentFunctions({
           throw new HttpsError(error.code, error.message, error.details);
         throw new HttpsError(
           "internal",
-          "Payment could not be completed. Check payment status before trying again.",
+          "Payment could not be confirmed. Confirmation will retry automatically.",
         );
       }
     };
@@ -234,7 +238,7 @@ module.exports = function paymentFunctions({
     const expectedVersion = D.integer(request.data.expectedVersion, 0, Number.MAX_SAFE_INTEGER, "catalog version");
     const plans = D.appPlans({ Plans: request.data.plans });
     if (plans.some(p => p.Launch && !D.planHasBenefits(p)))
-      D.fail("failed-precondition", "Published Poster/Combo plans need at least one poster credit or Unlimited poster downloads.");
+      D.fail("failed-precondition", "Published Video and Combo plans need at least one video editing credit. Poster plans need download access.");
     const ref = db.collection("appPlans").doc("main");
     await db.runTransaction(async (tx) => {
       const current = await tx.get(ref);
@@ -315,13 +319,29 @@ module.exports = function paymentFunctions({
           "Subscription Dashboard access is required.",
         );
         D.input(request.data, ["status", "cursor"]);
-        const [summary, page] = await Promise.all([
+        const [summary, page, review] = await Promise.all([
           service.adminSummary(),
           service.adminList(request.data),
+          request.data.cursor ? null : service.review.read(),
         ]);
-        return { summary, ...page };
+        return { summary, ...page, ...(review ? {review} : {}) };
       }),
     ),
+    panelPaymentReviewIssues: onCall(base, wrap("payment_review_denied", async request => {
+      await requireAssignedAdminTab(request,"userdashboard","Subscription Dashboard access is required.");
+      D.input(request.data,["cursor"]);
+      return service.review.issuesPage(request.data.cursor);
+    })),
+    panelSettlementReport: onCall({...base,secrets}, wrap("payment_settlement_report_failed", async request => {
+      await requireMasterAdmin(request);
+      return service.settlementPage(request.data);
+    })),
+    panelRepairVideoCredits: onCall(base, wrap("payment_credit_repair_failed", async request => {
+      await requireMasterAdmin(request);
+      return service.repairVideo(request.data,request.auth.uid);
+    })),
+    scanRazorpayCaptures: onSchedule({region:"asia-south1",schedule:"every 15 minutes",timeZone:"Asia/Kolkata",
+      secrets, maxInstances:1,concurrency:1, timeoutSeconds:540,memory:"256MiB"}, service.review.sweep),
     panelReconcilePayment: onCall(
       { ...base, secrets },
       wrap("payment_admin_reconcile_failed", async (request) => {
@@ -354,10 +374,10 @@ module.exports = function paymentFunctions({
         if (!Buffer.isBuffer(body) || body.length > 262144)
           return res.status(413).send("Invalid body");
         if (
-          !D.signatureValid(
+          !credentials.webhookValid(
             webhookSecret.value(),
             body,
-            req.get("x-razorpay-signature"),
+            req.get("x-razorpay-signature"), Date.now(),
           )
         ) {
           audit("payment_webhook_bad_signature", {});

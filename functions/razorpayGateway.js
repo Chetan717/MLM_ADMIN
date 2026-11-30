@@ -24,7 +24,7 @@ function createRazorpayGateway({ keyId, keySecret, fetchImpl = fetch }) {
       if (!response.ok) {
         const error = new PaymentError(
           "unavailable",
-          "Payment provider is temporarily unavailable. Use Check payment before trying again.",
+          "Payment provider is temporarily unavailable. Confirmation will retry automatically.",
         );
         if (
           method === "POST" &&
@@ -45,7 +45,7 @@ function createRazorpayGateway({ keyId, keySecret, fetchImpl = fetch }) {
       // Do not expose provider bodies, credentials, PAN, bank or customer details.
       throw new PaymentError(
         "unavailable",
-        "Payment provider is temporarily unavailable. Use Check payment before trying again.",
+        "Payment provider is temporarily unavailable. Confirmation will retry automatically.",
       );
     }
   }
@@ -70,6 +70,12 @@ function createRazorpayGateway({ keyId, keySecret, fetchImpl = fetch }) {
         "GET",
         `orders?receipt=${encodeURIComponent(id(receipt))}&count=100`,
       ),
+    settlementRows: (date, skip) => {
+      const [year, month, day] = date.split("-");
+      return call("GET", `settlements/recon/combined?year=${year}&month=${month}&day=${day}&count=100&skip=${skip}`);
+    },
+    listRefunds: (from, to, skip) => call("GET", `refunds?from=${from}&to=${to}&skip=${skip}&count=100`),
+    listPayments: (from, to, skip) => call("GET", `payments?from=${from}&to=${to}&skip=${skip}&count=100`),
     fetchPayment: (paymentId) => call("GET", `payments/${id(paymentId)}`),
     fetchOrderPayments: (orderId) =>
       call("GET", `orders/${id(orderId)}/payments?count=100`),

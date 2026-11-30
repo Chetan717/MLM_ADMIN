@@ -73,7 +73,7 @@ export default function AppPlans() {
           <label className="text-sm font-medium space-y-1 block">Service<select className={input} value={p.serviceType || "poster"} onChange={(e) => edit(p.planId, "serviceType", e.target.value)}><option value="poster">Poster Design</option><option value="video">Video Editing Service</option><option value="combo">Poster + Video Editing Combo</option></select></label>
           <label className="text-sm font-medium space-y-1 block">Plan type<select className={input} value={p.Type || "Pro"} onChange={(e) => edit(p.planId, "Type", e.target.value)}>{["Basic", "Pro", "Standard", "Annual Plan", "Unlimited"].map((value) => <option key={value}>{value}</option>)}</select></label>
           {p.serviceType !== "video" && <p className="text-sm self-center">Unlimited poster downloads during plan validity</p>}
-          {p.serviceType !== "poster" && <label className="text-sm font-medium space-y-1 block">Video editing credits<input type="number" min="1" max="100000000" step="1" className={input} value={p.videoCredits ?? ""} onChange={(e) => edit(p.planId, "videoCredits", e.target.value)} /></label>}
+          {p.serviceType !== "poster" && <label className="text-sm font-medium space-y-1 block">Video editing credits<input required={p.Launch === true} type="number" min="1" max="100000000" step="1" className={input} value={p.videoCredits ?? ""} onChange={(e) => edit(p.planId, "videoCredits", e.target.value)} /></label>}
         </div>
         <div className="flex flex-wrap gap-5 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" checked={p.Launch} onChange={(e) => edit(p.planId, "Launch", e.target.checked)} />Published</label>

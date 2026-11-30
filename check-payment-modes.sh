@@ -8,7 +8,7 @@ fi
 project=mlmbooster-a4887
 region=asia-south1
 bad=0
-for fn in paymentCatalog paymentQuote paymentCreateOrder paymentVerify paymentStatus paymentEntitlement paymentHistory paymentLegacyHistory paymentReceipt panelReconcilePayment panelPaymentOverview panelCloseUncreatedPayment razorpayWebhook processRazorpayWebhook reconcileRazorpayPayments; do
+for fn in paymentCatalog paymentQuote paymentCreateOrder paymentVerify paymentStatus paymentEntitlement paymentHistory paymentLegacyHistory paymentReceipt panelReconcilePayment panelPaymentOverview panelCloseUncreatedPayment panelSettlementReport panelRepairVideoCredits panelPaymentReviewIssues scanRazorpayCaptures razorpayWebhook processRazorpayWebhook reconcileRazorpayPayments; do
   if mode=$(gcloud functions describe "$fn" --gen2 --region="$region" --project="$project" --format='value(serviceConfig.environmentVariables.RAZORPAY_MODE)'); then
     printf '%-32s %s\n' "$fn" "${mode:-MISSING}"
     if [[ "$mode" != live ]]; then bad=1; fi

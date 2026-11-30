@@ -17,6 +17,7 @@ const UID = 'mobile_9999999999';
 const mobileNo = '9999999999';
 let env, adminApp, db, service, gateway, config, time, posts, orders, payments;
 const req = data => ({ data, auth: { uid: UID, token: { mobileNo, auth_time: time / 1000 } }, rawRequest: { ip: '127.0.0.1' } });
+const collectionPage = items => ({items, count:items.length});
 const hmac = (body, secret = 'test_key_secret') => crypto.createHmac('sha256', secret).update(body).digest('hex');
 const plan = { planId: 'plan_pro', PlanName: 'Company Pro', PlanAmount: '1000', Day_value: 30, Duration: '1 Month', Type: 'Pro', downloads: 50, Launch: true };
 const owner = data => env.authenticatedContext(UID, { mobileNo }).firestore();
@@ -28,7 +29,7 @@ function capture(checkout, paymentStatus = 'captured') {
   order.amount_paid = paymentStatus === 'captured' ? order.amount : 0;
   order.amount_due = paymentStatus === 'captured' ? 0 : order.amount;
   const payment = { id: `pay_${checkout.purchaseId.slice(2)}`, order_id: order.id, amount: order.amount, currency: 'INR', status: paymentStatus, captured: paymentStatus === 'captured', amount_refunded: 0 };
-  payments.set(payment.id, payment); return payment;
+  payments.set(payment.id, payment); order.attempts = [...payments.values()].filter(p=>p.order_id===order.id).length; return payment;
 }
 const verify = (checkout, payment) => service.verify(req({ purchaseId: checkout.purchaseId, razorpay_order_id: checkout.orderId, razorpay_payment_id: payment.id, razorpay_signature: hmac(`${checkout.orderId}|${payment.id}`) }));
 
@@ -45,14 +46,14 @@ beforeEach(async () => {
     createOrder: async purchase => {
       posts++;
       const order = { id: `order_${posts}`, amount: purchase.price.totalPaise, currency: 'INR', receipt: purchase.id,
-        status: 'created', amount_due: purchase.price.totalPaise, amount_paid: 0,
+        status: 'created', attempts: 0, amount_due: purchase.price.totalPaise, amount_paid: 0,
         notes: { purchaseId: purchase.id, ownerHash: D.hash(purchase.uid) } };
       orders.set(order.id, order); return structuredClone(order);
     },
     fetchOrder: async orderId => structuredClone(orders.get(orderId)),
-    findOrdersByReceipt: async receipt => ({ items: [...orders.values()].filter(order => order.receipt === receipt).map(order => structuredClone(order)) }),
+    findOrdersByReceipt: async receipt => collectionPage([...orders.values()].filter(order => order.receipt === receipt).map(order => structuredClone(order))),
     fetchPayment: async paymentId => structuredClone(payments.get(paymentId)),
-    fetchOrderPayments: async orderId => ({ items: [...payments.values()].filter(p => p.order_id === orderId).map(p => structuredClone(p)) }),
+    fetchOrderPayments: async orderId => collectionPage([...payments.values()].filter(p => p.order_id === orderId).map(p => structuredClone(p))),
   };
   service = createPaymentService({ db, FieldValue, Timestamp, getConfig: () => config, now: () => time, gatewayFactory: () => gateway });
   await Promise.all([
@@ -82,7 +83,7 @@ test('create rederives exact price and rejects extra amount/user fields, stale q
   await db.doc('appPlans/main').update({ Plans: [{ ...plan, PlanAmount: 1200 }] });
   await assert.rejects(create(q), { code: 'failed-precondition' }); assert.equal(posts, 0);
   await db.doc('couponcode/coupon_a').update({ active: false });
-  await assert.rejects(quote('SAVE10'), { code: 'failed-precondition' });
+  const refreshed = await quote('SAVE10'); assert.equal(refreshed.couponCode,''); assert.match(refreshed.couponNotice,/unavailable/); await assert.rejects(create(q), {code:'failed-precondition'});
 });
 test('concurrent checkout requests reserve one provider order; POST never runs in transaction retries', async () => {
   const q = await quote();
@@ -195,6 +196,7 @@ test('duplicate failure notifications count the same failed payment only once', 
   assert.equal((await db.doc(`paymentPurchases/${checkout.purchaseId}`).get()).data().failureCount, 1);
 });
 test('refund tax allocation always sums exactly to refunded paise', async () => {
+  await db.doc('users/user_a').update({mteamCouponCode:''});
   await db.doc('appPlans/main').update({ Plans: [{ ...plan, PlanAmount: '1.03' }] });
   const checkout = await create(await quote()), payment = capture(checkout); await verify(checkout, payment);
   assert.equal(payment.amount, 122);
@@ -212,7 +214,7 @@ test('signed-in App callables work without attestation while identity checks and
   assert.equal(catalog.scope, 'app');
   assert.equal(catalog.plans[0].PlanAmount, 1000);
   const priced = await handlers.paymentQuote.run(req({ planId: plan.planId }));
-  assert.equal(priced.price.totalPaise, 118000);
+  assert.equal(priced.price.totalPaise, 106200);
   await assert.rejects(handlers.paymentCatalog.run({ data: command.data }), { code: 'unauthenticated' });
   await assert.rejects(handlers.paymentCatalog.run(req({ companyId: 'company_b' })), { code: 'invalid-argument' });
 });
@@ -260,7 +262,7 @@ test('rules expose only the authenticated user subscription and query', async ()
 
 test('video purchase stores service validity and never grants live poster subscription', async () => {
   config.mode = 'live'; config.keyId = 'rzp_live_example'; gateway.keyId = config.keyId;
-  await db.doc('appPlans/main').update({ Plans: [{ ...plan, serviceType: 'video' }] });
+  await db.doc('appPlans/main').update({ Plans: [{ ...plan, serviceType: 'video',videoCredits:3 }] });
   const order = await create(await quote());
   const result = await verify(order, capture(order));
   assert.equal(result.status, 'paid');
@@ -275,7 +277,7 @@ test('video purchase stores service validity and never grants live poster subscr
 });
 
 test('captured combo grants both services once; partial refund removes both grants', async () => {
-  await db.doc('appPlans/main').update({ Plans: [{ ...plan, serviceType: 'combo' }] });
+  await db.doc('appPlans/main').update({ Plans: [{ ...plan, serviceType: 'combo',videoCredits:3 }] });
   const order = await create(await quote());
   const payment = capture(order);
   await Promise.all([verify(order, payment), verify(order, payment)]);
@@ -428,8 +430,10 @@ test('active Video permits Poster only; exhausted credits release Video while Co
  assert.equal((await service.catalog(req({}))).plans.length,5);
  await quoteSelected('combo_a');
 });
-test('Combo hides the buy list until services expire; unlimited and time-only video are not mistaken for zero credits',async()=>{
+test('Combo requires usable video credits and hides the buy list until expiry',async()=>{
  await db.doc('appPlans/main').update({Plans:centralPlans().map(p=>({...p,unlimitedDownloads:true,videoCredits:null}))});
+ await assert.rejects(quoteSelected('combo_a'), /benefits/);
+ await db.doc('appPlans/main').update({Plans:centralPlans()});
  const combo=await createSelected(await quoteSelected('combo_a'));await verify(combo,capture(combo));
  assert.equal((await service.catalog(req({}))).plans.length,0);
  time+=30*D.DAY_MS;
@@ -463,11 +467,12 @@ test('a full historical grant ledger is refused before a payable provider order 
 test('a published zero-credit limited Poster plan cannot create a chargeable order',async()=>{
  await db.doc('appPlans/main').update({Plans:[{...plan,downloads:0,unlimitedDownloads:false}]});
  assert.equal((await service.catalog(req({}))).plans.length,0);
- await assert.rejects(quote(),/credits are not configured/);assert.equal(posts,0);
+ await assert.rejects(quote(),/benefits are not configured/);assert.equal(posts,0);
 });
 
 // V8 regression: the exact 249 -> 1 rupee price change on a single plan ID.
 test('cancelled 249 order cannot be reused for 1 rupee purchase; history excludes unpaid', async()=>{
+ await db.doc('users/user_a').update({mteamCouponCode:''});
  await db.doc('appPlans/main').update({Plans:[{...plan,PlanAmount:249}],version:2});
  const old=await create(await quote()); assert.equal(old.price.totalPaise,29382);
  await db.doc('appPlans/main').update({Plans:[{...plan,PlanAmount:1}],version:3});

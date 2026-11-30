@@ -1,3 +1,4 @@
+import PaymentReview, { RepairCredits } from "./PaymentReview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions, auth } from "../../../Firebase";
@@ -53,6 +54,7 @@ export default function Payments() {
         if (run === generation.current)
           setData((previous) => ({
             ...next,
+            review: next.review ?? previous.review,
             items: cursor
               ? [
                   ...previous.items,
@@ -170,7 +172,7 @@ export default function Payments() {
         {[
           ["Captured", money(totals.capturedPaise)],
           ["Refunded", money(totals.refundedPaise)],
-          ["Net received", money(totals.netReceivedPaise)],
+          ["Captured less refunds", money(totals.netReceivedPaise)],
           ["Paid orders", totals.paidOrders || 0],
           ["Plan base", money(totals.basePaise)],
           ["Discounts", money(totals.discountPaise)],
@@ -191,6 +193,7 @@ export default function Payments() {
         apply to the list; totals cover the entire app. Gateway fees and
         settlement amounts are available in Razorpay.
       </p>
+      <PaymentReview review={data.review} master={master} onRefresh={()=>load(null,true)} onReconcile={check}/>
       {error && (
         <p
           role="status"
@@ -352,6 +355,9 @@ export default function Payments() {
             )}
             {master && (
               <div className="mt-5">
+                {selected.status === "paid" && ["video","combo"].includes(selected.plan.serviceType) &&
+                  (selected.plan.videoCredits == null || selected.plan.videoCredits === 0) && !selected.creditRepairAtMs &&
+                  <RepairCredits key={selected.id} purchaseId={selected.id} onDone={async()=>{setSelected(null); await load(null,true);}}/>}
                 {!selected.orderId && (
                   <label className="text-xs text-gray-500 block">
                     Original order ID from Razorpay Dashboard

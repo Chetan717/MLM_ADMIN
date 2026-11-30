@@ -1,6 +1,8 @@
 "use strict";
 const D = require("./paymentDomain");
 const { createRazorpayGateway } = require("./razorpayGateway");
+const credentials = require("./paymentCredentials");
+const RECOVERY_WINDOW = 4 * D.DAY_MS;
 const PURCHASES = "paymentPurchases";
 const ENTITLEMENTS = "paymentEntitlements";
 const ORDER_LIFE_MS = 30 * 60000;
@@ -77,6 +79,7 @@ function createPaymentService({
     if (getConfig().enabled !== true)
       D.fail("failed-precondition", "Payments are temporarily unavailable.");
   }
+  const review = require("./paymentReview").paymentReview({ db, getConfig, gateway, now, audit, entitlementRef, Timestamp });
   async function rate(request, action) {
     const owner = actor(request),
       time = now();
@@ -160,6 +163,38 @@ function createPaymentService({
   }
   // Query.get and Transaction.get expose different APIs; normalize read access.
   const directReader = { get: (object) => object.get() };
+  async function commissionMembers(coupon, reader) {
+    const members = [];
+    let memberId = coupon.assigned_user?.id;
+    while (memberId) {
+      D.id(memberId, "marketing member");
+      if (members.length >= 16 || members.some((m) => m.id === memberId))
+        D.fail("failed-precondition", "Invalid marketing hierarchy.");
+      const member = await reader.get(ref("mteam", memberId));
+      if (!member.exists || member.data().active !== true)
+        D.fail("failed-precondition", "Coupon is unavailable.");
+      members.push({ ...member.data(), id: member.id });
+      memberId = member.data().parentMteamId || "";
+    }
+    if (
+      members[0]?.assign_coupon_id &&
+      members[0].assign_coupon_id !== coupon.id
+    )
+      D.fail(
+        "failed-precondition",
+        "Coupon assignment changed. Refresh checkout.",
+      );
+    if (
+      members.length > 1 &&
+      D.bps(coupon.marketing_member_percentage) >
+        D.bps(members[1].commissionPercentage ?? 0)
+    )
+      D.fail(
+        "failed-precondition",
+        "Coupon percentage exceeds its parent limit.",
+      );
+    return members;
+  }
   async function priceContext(owner, data, reader = directReader) {
     const ctx = await context(owner, reader);
     const plan = D.appPlans(ctx.catalog).find(
@@ -168,54 +203,37 @@ function createPaymentService({
     if (!plan || !plan.Launch)
       D.fail("failed-precondition", "Plan is unavailable. Refresh plans.");
     if (!D.planHasBenefits(plan))
-      D.fail("failed-precondition", "Poster credits are not configured for this plan. Contact support.");
-    const code = D.couponCode(data.couponCode || "");
-    let coupon = null,
-      members = [];
+      D.fail("failed-precondition", "Plan benefits are not configured. Contact support.");
+    // Resolve the account's assignment again inside the reservation transaction.
+    // The browser only echoes the coupon shown in the confirmed quote.
+    D.couponCode(data.couponCode || "");
+    const assigned = String(ctx.user.mteamCouponCode || "").trim().toUpperCase();
+    let code = /^[A-Z0-9]{6}$/.test(assigned) ? assigned : "";
+    let coupon = null, price, commissions = [], couponNotice = "";
     if (code) {
-      const snap = await reader.get(
-        db.collection("couponcode").where("code", "==", code).limit(2),
-      );
-      if (snap.size !== 1 || snap.docs[0].data().active !== true)
-        D.fail("failed-precondition", "Coupon is invalid or inactive.");
-      coupon = { ...snap.docs[0].data(), id: snap.docs[0].id };
-      if (Array.isArray(coupon.planIds) && !coupon.planIds.includes(plan.planId))
-        D.fail("failed-precondition", "Coupon is not available for this app plan.");
-      let memberId = coupon.assigned_user?.id;
-      while (memberId) {
-        D.id(memberId, "marketing member");
-        if (members.length >= 16 || members.some((m) => m.id === memberId))
-          D.fail("failed-precondition", "Invalid marketing hierarchy.");
-        const member = await reader.get(ref("mteam", memberId));
-        if (!member.exists || member.data().active !== true)
-          D.fail("failed-precondition", "Coupon is unavailable.");
-        members.push({ ...member.data(), id: member.id });
-        memberId = member.data().parentMteamId || "";
-      }
-      if (
-        members[0]?.assign_coupon_id &&
-        members[0].assign_coupon_id !== coupon.id
-      )
-        D.fail(
-          "failed-precondition",
-          "Coupon assignment changed. Refresh checkout.",
-        );
-      if (
-        members.length > 1 &&
-        D.bps(coupon.marketing_member_percentage) >
-          D.bps(members[1].commissionPercentage ?? 0)
-      )
-        D.fail(
-          "failed-precondition",
-          "Coupon percentage exceeds its parent limit.",
-        );
+      const snap = await reader.get(db.collection("couponcode").where("code", "==", code).limit(2));
+      const candidate = snap.size === 1 ? snap.docs[0] : null;
+      const value = candidate?.data();
+      if (value?.active === true && (!Array.isArray(value.planIds) || value.planIds.includes(plan.planId)) &&
+          (!ctx.user.referredByMteam || value.assigned_user?.id === ctx.user.referredByMteam)) {
+        coupon = { ...value, id: candidate.id };
+      } else code = "";
     }
-    const price = D.calculatePrice(plan, coupon);
-    const commissions = D.calculateCommissions(
-      price.taxablePaise,
-      coupon,
-      members,
-    );
+    if (assigned && !coupon) couponNotice = "Your assigned coupon is unavailable for this plan. Review the price below before paying.";
+    if (coupon) {
+      try {
+        const members = await commissionMembers(coupon, reader);
+        price = D.calculatePrice(plan, coupon);
+        commissions = D.calculateCommissions(price.taxablePaise, coupon, members);
+      } catch (error) {
+        if (!(error instanceof D.PaymentError) || !["invalid-argument","failed-precondition"].includes(error.code)) throw error;
+        coupon = null;
+        price = undefined;
+        code = "";
+        couponNotice = "Your assigned coupon needs review. The price below includes no coupon discount.";
+      }
+    }
+    if (!price) price = D.calculatePrice(plan);
     const quoteId = D.hash(
       JSON.stringify({
         mode: getConfig().mode,
@@ -234,6 +252,7 @@ function createPaymentService({
       price,
       commissions,
       couponCode: code,
+      couponNotice,
       couponId: coupon?.id || "",
       quoteId,
     };
@@ -248,6 +267,7 @@ function createPaymentService({
       plan: ctx.plan,
       price: ctx.price,
       couponCode: ctx.couponCode,
+      couponNotice: ctx.couponNotice,
       currency: "INR",
     };
   }
@@ -378,7 +398,7 @@ function createPaymentService({
           ].includes(previous.status) &&
           ["created", "pending", "creating", "creation_unknown"].includes(previous.status)
         ) {
-          const error = new D.PaymentError("failed-precondition", "An earlier checkout needs a status check before starting a new payment.");
+          const error = new D.PaymentError("failed-precondition", "Your earlier checkout is being confirmed automatically.");
           error.details = { checkoutNotCreated: true, pendingCheckout: checkout(previous) };
           throw error;
         }
@@ -391,7 +411,7 @@ function createPaymentService({
         // the promised grant. Final capture still rechecks inside settlement.
         D.nextEntitlement(entitlement, { ...owner, id: purchaseId, scope: "app",
           mode: getConfig().mode, plan: ctx.plan, price: ctx.price }, time);
-        if (ctx.quoteId !== request.data.quoteId)
+        if (ctx.quoteId !== request.data.quoteId || ctx.couponCode !== D.couponCode(request.data.couponCode || ""))
           D.fail(
             "failed-precondition",
             "Plan or discount changed. Review the updated total before paying.",
@@ -442,7 +462,7 @@ function createPaymentService({
       // Return its identity so the client can reconcile the same purchase.
       if (!selected.purchase.orderId && selected.purchase.keyId === client.keyId)
         return checkout(selected.purchase);
-      if (selected.purchase.keyId !== client.keyId)
+      if (!credentials.permittedKey(getConfig(), selected.purchase))
         D.fail(
           "failed-precondition",
           "Checkout is no longer available. Check payment history.",
@@ -499,7 +519,7 @@ function createPaymentService({
       ]);
       const purchase = snapshotData(purchaseSnap);
       if (
-        !purchase ||
+        !purchase || !credentials.permittedKey(getConfig(), purchase) ||
         purchase.price.totalPaise !== order.amount ||
         order.currency !== "INR" ||
         order.receipt !== purchase.id ||
@@ -563,7 +583,7 @@ function createPaymentService({
     return db.runTransaction(async (tx) => {
       const purchase = snapshotData(await tx.get(purchaseRef));
       if (!purchase) D.fail("not-found", "Purchase was not found.");
-      if (purchase.keyId !== getConfig().keyId)
+      if (!credentials.permittedKey(getConfig(), purchase))
         D.fail(
           "failed-precondition",
           "Payment key changed. Ask Admin to reconcile with the original key.",
@@ -767,14 +787,14 @@ function createPaymentService({
     if (
       purchase.orderId !== request.data.razorpay_order_id ||
       !D.signatureValid(
-        getConfig().keySecret,
+        credentials.signingKey(getConfig(), purchase, now()),
         `${purchase.orderId}|${request.data.razorpay_payment_id}`,
         request.data.razorpay_signature,
       )
     )
       D.fail("permission-denied", "Payment signature verification failed.");
     const client = gateway();
-    if (purchase.keyId !== client.keyId) D.fail("failed-precondition", "Original payment key is required for verification.");
+
     // Store the signed callback's payment ID before querying the provider.
     // This is recovery evidence only, never payment authority. A lost response
     // or lagging order-payments list can now be recovered by exact payment ID.
@@ -807,19 +827,47 @@ function createPaymentService({
     }
     return result;
   }
+  async function ordersForReceipt(client, receipt) {
+    const page = await client.findOrdersByReceipt(receipt);
+    if (!Array.isArray(page?.items) || page.items.length >= 100 ||
+        page.count !== page.items.length ||
+        page.items.some(order => !order?.id || order.receipt !== receipt))
+      D.fail("unavailable", "Order lookup is incomplete. Confirmation is still in progress.");
+    return page.items;
+  }
+
+  async function recordMissingOrder(purchase) {
+    const time = now();
+    if (purchase.status === "failed") return checkout(purchase);
+    if (time - purchase.createdAtMs < 60000) return { ...checkout(purchase), status: "creation_unknown" };
+    const target = ref(PURCHASES, purchase.id);
+    return db.runTransaction(async tx => {
+      const current = snapshotData(await tx.get(target));
+      if (!current || current.orderId || current.paymentId || !["creating", "creation_unknown"].includes(current.status))
+        return checkout(current || purchase);
+      if (current.firstMissingOrderAtMs && time - current.firstMissingOrderAtMs >= 5 * 60000 &&
+          time - current.createdAtMs >= 15 * 60000) {
+        const update = { status: "failed", checkoutClosedAtMs: time, lastError: "no_provider_order_found",
+          needsReview: false, updatedAtMs: time, nextReconcileAtMs: time + 3600000 };
+        tx.update(target, update);
+        auditRow(tx, current, "uncreated_checkout_auto_closed");
+        return checkout({ ...current, ...update });
+      }
+      if (!current.firstMissingOrderAtMs) tx.update(target, { firstMissingOrderAtMs: time, status: "creation_unknown",
+        needsReview: true, nextReconcileAtMs: Math.max(time + 5 * 60000, current.createdAtMs + 15 * 60000) });
+      return { ...checkout(current), status: "creation_unknown" };
+    });
+  }
   async function reconcile(purchase, { closeUnpaid = false } = {}) {
     const client = gateway();
-    if (purchase.keyId !== client.keyId)
+    if (!credentials.permittedKey(getConfig(), purchase))
       D.fail(
         "failed-precondition",
         "Original payment key is required for reconciliation.",
       );
     if (!purchase.orderId) {
-      if (purchase.status === "failed") return checkout(purchase);
-      const matches =
-        (await client.findOrdersByReceipt(purchase.id)).items?.filter(
-          (order) => order.receipt === purchase.id,
-        ) || [];
+      if (purchase.status === "failed" && !purchase.checkoutClosedAtMs) return checkout(purchase);
+      const matches = await ordersForReceipt(client, purchase.id);
       if (matches.length > 1)
         D.fail(
           "failed-precondition",
@@ -827,11 +875,12 @@ function createPaymentService({
         );
       if (matches.length === 1)
         purchase = await attachOrder(purchase.id, matches[0]);
-      else
-        return {
-          ...checkout(purchase),
-          status: purchase.status === "failed" ? "failed" : "creation_unknown",
-        };
+      else {
+        const result = await recordMissingOrder(purchase);
+        if (result.status === "creation_unknown" && now() - purchase.createdAtMs >= 15 * 60000)
+          audit("payment_order_lookup_delayed", {purchaseId:purchase.id});
+        return result;
+      }
     }
     const order = await client.fetchOrder(purchase.orderId);
     // Recover using the signed callback ID, or the already settled ID for
@@ -854,8 +903,8 @@ function createPaymentService({
       }
     }
     const list = await client.fetchOrderPayments(purchase.orderId);
-    if (!order || order.id !== purchase.orderId || order.amount !== purchase.price.totalPaise || order.currency !== "INR" || !Number.isSafeInteger(order.amount_paid) || order.amount_paid < 0 || !Array.isArray(list?.items) || list.items.length >= 100 || (Number.isFinite(list.count) && list.count > list.items.length))
-      D.fail("unavailable", "Payment status could not be confirmed. Check again before paying.");
+    if (!order || order.id !== purchase.orderId || order.amount !== purchase.price.totalPaise || order.currency !== "INR" || !Number.isSafeInteger(order.amount_paid) || order.amount_paid < 0 || !Array.isArray(list?.items) || list.items.length >= 100 || list.count !== list.items.length)
+      D.fail("unavailable", "Payment confirmation is temporarily unavailable. Recovery will retry automatically.");
     const captured = list.items.find(
       (payment) =>
         payment.status === "captured" || payment.status === "refunded",
@@ -875,9 +924,26 @@ function createPaymentService({
       }
       return result;
     }
-    const waiting = order.status === "paid" || order.amount_paid > 0 ||
+    const completeAttempts = Number.isSafeInteger(order.attempts) && order.attempts === list.items.length &&
+      list.items.every(p => p && typeof p.id === "string" && p.order_id === purchase.orderId &&
+        p.amount === purchase.price.totalPaise && p.currency === "INR") &&
+      (order.status !== "attempted" || list.items.length > 0);
+    const processing = list.items.some(p => !["created", "failed"].includes(p.status)) ||
+      Boolean(hintedPayment && hintedPayment.status !== "failed");
+    const outstanding = ["created", "attempted"].includes(order.status) && order.amount_paid === 0 &&
+      order.amount_due === purchase.price.totalPaise;
+    const boundOrder = order.receipt === purchase.id && order.notes?.purchaseId === purchase.id &&
+      order.notes?.ownerHash === D.hash(purchase.uid);
+    const canRetry = boundOrder && outstanding && completeAttempts && !processing && !purchase.checkoutClosedAtMs &&
+      !purchase.paymentId && getConfig().enabled && purchase.keyId === client.keyId && D.planHasBenefits(purchase.plan);
+    const attemptState = processing ? "processing" :
+      list.items.length && list.items.every(p => p.status === "failed") ? "failed" : "open";
+    const waiting = !boundOrder || !outstanding || !completeAttempts || order.status === "paid" || order.amount_paid > 0 ||
       !["created", "attempted"].includes(order.status) ||
-      list.items.some(p => p.status !== "failed") || Boolean(hintedPayment && hintedPayment.status !== "failed");
+      list.items.some(p => p.status !== "failed") || processing;
+    const retryView = current => ({ ...checkout(current), retryAllowed: Boolean(canRetry && !current.paymentId &&
+      !current.checkoutClosedAtMs && current.confirmationPaymentId === purchase.confirmationPaymentId),
+      attemptState });
     const expired = purchase.expiresAtMs < now();
     const close = !waiting && (closeUnpaid || expired || Boolean(purchase.checkoutClosedAtMs));
     if (close || waiting) {
@@ -891,29 +957,31 @@ function createPaymentService({
         if (!waiting && current.paymentConfirmationRequired && (!purchase.paymentConfirmationRequired || !list.items.length))
           return checkout(current);
         if (waiting) {
-          if (current.status === "pending" && current.paymentConfirmationRequired && !expired) return checkout(current);
+          if (current.status === "pending" && current.paymentConfirmationRequired && !expired) return retryView(current);
           const update = { status: "pending", paymentConfirmationRequired: true, updatedAtMs: now(),
             ...(expired ? { expiresAtMs: now() + ORDER_LIFE_MS } : {}),
             ...(current.checkoutClosedAtMs ? { nextReconcileAtMs: now() + 15 * 60000 } : {}) };
           tx.update(purchaseRef, update);
-          return checkout({ ...current, ...update });
+          return retryView({ ...current, ...update });
         }
         if (current.checkoutClosedAtMs && ["failed", "expired"].includes(current.status)) return checkout(current);
         const update = { status: closeUnpaid && list.items.length ? "failed" : "expired",
           checkoutClosedAtMs: now(), paymentConfirmationRequired: false, updatedAtMs: now(),
-          // One delayed safety check; signed webhooks still settle late captures.
+          // Keep closed orders in the late-capture recovery queue.
           nextReconcileAtMs: now() + 60 * 60000 };
         tx.update(purchaseRef, update);
         return checkout({ ...current, ...update });
       });
     }
-    return checkout(purchase);
+    return retryView(purchase);
   }
   async function status(request) {
-    D.input(request.data, ["purchaseId", "closeUnpaid"]);
+    D.input(request.data, ["purchaseId", "requestId", "closeUnpaid"]);
     if (request.data.closeUnpaid !== undefined && typeof request.data.closeUnpaid !== "boolean") D.fail("invalid-argument", "Invalid checkout action.");
-    const owner = await rate(request, "status"),
-      purchase = await owned(owner, request.data.purchaseId);
+    const owner = await rate(request, "status");
+    if (Boolean(request.data.purchaseId) === Boolean(request.data.requestId)) D.fail("invalid-argument", "Provide one purchase reference.");
+    const purchaseId = request.data.purchaseId || `p_${D.hash(`${getConfig().mode}:${owner.uid}:${D.id(request.data.requestId)}`).slice(0,36)}`;
+    const purchase = await owned(owner, purchaseId);
     if (
       ["paid", "refunded", "partially_refunded", "disputed"].includes(
         purchase.status,
@@ -1252,6 +1320,9 @@ function createPaymentService({
     // Authorized/failed payments never grant access, even in a signed webhook.
     if (settled.status === "pending")
       D.fail("unavailable", "Payment capture is not yet confirmed.");
+    if (payload.event === "payment.captured" && Number.isSafeInteger(payload.created_at) && payload.created_at > 0) {
+      await ref(PURCHASES,purchase.id).update({ providerCapturedAtMs: payload.created_at * 1000 });
+    }
     const resolution = ["payment.dispute.won", "payment.dispute.closed"].includes(payload.event);
     const disputeHold = ["payment.dispute.created", "payment.dispute.lost"].includes(payload.event);
     if (resolution) {
@@ -1277,6 +1348,49 @@ function createPaymentService({
       expiresAt: Timestamp.fromMillis(now() + 90 * D.DAY_MS),
     });
     return { received: true };
+  }
+  async function settlementPage(data) {
+    D.input(data, ["date", "skip"]);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date) || !Number.isFinite(Date.parse(data.date)) ||
+        new Date(data.date).toISOString().slice(0,10) !== data.date) D.fail("invalid-argument","Choose a valid report date.");
+    const skip = D.integer(data.skip ?? 0, 0, 10000000, "report cursor");
+    const result = await gateway().settlementRows(data.date, skip);
+    if (!Array.isArray(result?.items) || result.items.length > 100 || result.count !== result.items.length)
+      D.fail("unavailable", "Incomplete settlement report.");
+    return { items:result.items.map(r => ({id:r.entity_id, type:r.type, currency:r.currency, debit:r.debit,
+      credit:r.credit, fee:r.fee || 0, tax:r.tax || 0, settlementId:r.settlement_id || "", utr:r.settlement_utr || "",
+      paymentId:r.payment_id || (r.type === "payment" ? r.entity_id : "")})),
+      next:result.items.length === 100 ? skip + 100 : null };
+  }
+
+  async function repairVideo(data, actorUid) {
+    D.input(data, ["purchaseId","credits","evidence"]);
+    const credits = D.integer(data.credits,1,100000000,"promised video credits");
+    const evidence = D.text(data.evidence,500);
+    if (evidence.length < 12) D.fail("invalid-argument","Record the original purchase offer or support evidence.");
+    const target = ref(PURCHASES, D.id(data.purchaseId));
+    await db.runTransaction(async tx => {
+      const p = snapshotData(await tx.get(target));
+      if (!p || p.mode !== getConfig().mode || p.status !== "paid" || !p.paymentId || !p.subscriptionId ||
+          !D.planServices(p.plan).includes("video")) D.fail("failed-precondition","A verified video purchase is required.");
+      const ent = entitlementRef(p.uid,p.mode), ledger = snapshotData(await tx.get(ent));
+      const g = ledger?.grants?.find(row=>row.purchaseId===p.id && row.serviceType==="video");
+      const unconfigured = value => value == null || value === 0;
+      if (!g || g.revoked || g.expiresAtMs <= now() || p.creditRepairAtMs || !unconfigured(g.creditLimit) ||
+          !unconfigured(g.remainingCredits) || g.reservedVideoCredits)
+        D.fail("failed-precondition","Only an active original grant with unconfigured credits can be repaired.");
+      if (Number.isSafeInteger(p.plan.videoCredits) && p.plan.videoCredits > 0 && credits !== p.plan.videoCredits)
+        D.fail("failed-precondition","Credits must match the original purchased allowance.");
+      const repaired = {...g,creditLimit:credits,remainingCredits:credits};
+      const grants = ledger.grants.map(row=>row === g ? repaired : row);
+      const serviceGrants = grants.filter(row=>row.purchaseId===p.id);
+      tx.set(ent,D.entitlementSummary({...ledger,grants},now()));
+      tx.update(target,{serviceGrants,creditRepairAtMs:now()});
+      tx.update(ref(subscriptions(p),p.subscriptionId),{serviceGrants});
+      tx.delete(db.collection("_paymentReview").doc(p.mode).collection("issues").doc(p.paymentId));
+      auditRow(tx,p,"missing_video_credits_repaired",{actorUid,credits,evidence});
+    });
+    return {purchaseId:data.purchaseId,credits};
   }
   async function adminSummary(companyId = "") {
     const key = companyId
@@ -1363,12 +1477,9 @@ function createPaymentService({
         "Only an uncreated checkout older than one hour can be closed.",
       );
     const client = gateway();
-    if (purchase.keyId !== client.keyId)
+    if (!credentials.permittedKey(getConfig(), purchase))
       D.fail("failed-precondition", "Original provider key is required.");
-    const matches =
-      (await client.findOrdersByReceipt(purchase.id)).items?.filter(
-        (order) => order.receipt === purchase.id,
-      ) || [];
+    const matches = await ordersForReceipt(client, purchase.id);
     if (matches.length)
       D.fail(
         "failed-precondition",
@@ -1410,22 +1521,17 @@ function createPaymentService({
         if (!latest) return;
         const attempts = (latest.reconcileCount || 0) + 1;
         const activeMonitoring = latest.subscriptionExpiresAtMs > now();
-        // Pending orders are checked for 48h. Paid orders get one daily refund
-        // check while active. Signed webhooks still handle older events.
+        const closed = ["expired", "failed"].includes(latest.status);
         const next = latest.paymentId
-          ? activeMonitoring
-            ? now() + D.DAY_MS
-            : null
-          : latest.checkoutClosedAtMs && ["expired", "failed"].includes(latest.status) && purchase.checkoutClosedAtMs
-            ? null
-            : attempts < 192 && now() - latest.createdAtMs < 48 * 3600000
-            ? now() + (["expired", "failed"].includes(latest.status) ? 60 : 15) * 60000
+          ? (activeMonitoring ? now() + D.DAY_MS : null)
+          : now() - latest.createdAtMs < RECOVERY_WINDOW
+            ? now() + (closed ? 180 : 15) * 60000
             : null;
         tx.update(snap.ref, {
           reconcileCount: attempts,
           nextReconcileAtMs: next ?? FieldValue.delete(),
           reconcileFailures: 0,
-          needsReview: Boolean(latest.disputeReviewRequired || latest.lateCaptureAfterClose || !latest.orderId || (!latest.paymentId && !next && !["expired", "failed"].includes(latest.status))),
+          needsReview: Boolean(latest.disputeReviewRequired || latest.lateCaptureAfterClose || (!latest.orderId && !closed) || (!latest.paymentId && !next && !["expired", "failed"].includes(latest.status))),
         });
         });
       } catch (error) {
@@ -1436,7 +1542,7 @@ function createPaymentService({
         const failures = Number(purchase.reconcileFailures || 0) + 1;
         await snap.ref.update({
           reconcileFailures: failures,
-          nextReconcileAtMs: failures >= 12 ? FieldValue.delete() : now() + Math.min(6, failures) * 3600000,
+          nextReconcileAtMs: now() + Math.min(6, failures) * 3600000,
           needsReview: true,
         });
       }
@@ -1459,6 +1565,9 @@ function createPaymentService({
     receipt,
     webhook,
     adminSummary,
+    review,
+    settlementPage,
+    repairVideo,
     adminList,
     adminReconcile,
     closeUncreated,

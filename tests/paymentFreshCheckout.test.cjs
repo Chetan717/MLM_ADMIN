@@ -7,7 +7,7 @@ function setup({status='created',paymentItems=[],amountPaid=0,providerStatus='cr
  const snap=(k)=>({exists:data.has(k),data:()=>data.get(k)});
  const doc=(k)=>({k,get:async()=>snap(k)});
  const db={collection:c=>({doc:k=>doc(c+'/'+k)}),runTransaction:fn=>fn({get:async r=>snap(r.k),set:(r,v)=>data.set(r.k,{...data.get(r.k),...v}),update:(r,v)=>{updates.push([r.k,v]);data.set(r.k,{...data.get(r.k),...v});}})};
- const gateway={keyId,fetchOrder:async()=>{if(offline)throw Error('offline');return {id:row.orderId,amount:29382,currency:'INR',status:providerStatus,amount_paid:amountPaid};},fetchOrderPayments:async()=>({items:paymentItems}),createOrder:async()=>{providerPosts++;throw Error('unexpected POST');}};
+ const gateway={keyId,fetchOrder:async()=>{if(offline)throw Error('offline');const purchase=[...data.values()].filter(value=>value.orderId===row.orderId).at(-1);return {id:row.orderId,receipt:purchase.id,notes:{purchaseId:purchase.id,ownerHash:D.hash(uid)},amount:29382,currency:'INR',attempts:paymentItems.length,status:providerStatus,amount_paid:amountPaid,amount_due:29382-amountPaid};},fetchOrderPayments:async()=>({count:paymentItems.length,items:paymentItems.map((p,i)=>({id:'pay_'+i,order_id:row.orderId,amount:29382,currency:'INR',...p}))}),createOrder:async()=>{providerPosts++;throw Error('unexpected POST');}};
  const service=createPaymentService({db,FieldValue:{},Timestamp:{fromMillis:v=>v},getConfig:()=>({mode:'test',keyId,keySecret:'secret',enabled:true}),now:()=>time,gatewayFactory:()=>gateway});
  const req=(data)=>({data,auth:{uid,token:{mobileNo:'9999999999'}},rawRequest:{ip:'127.0.0.1'}});
  return {service,req,data,time,updates,providerPosts:()=>providerPosts};

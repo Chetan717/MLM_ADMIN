@@ -109,7 +109,7 @@ function normalizePlan(raw, companyId) {
     Description: text(raw.Description || "", 2000),
     image_url: text(raw.image_url || "", 2048),
     serviceType,
-    videoCredits: raw.videoCredits === undefined || raw.videoCredits === null || raw.videoCredits === ""
+    videoCredits: raw.videoCredits === undefined || raw.videoCredits === null || raw.videoCredits === "" || raw.videoCredits === 0 || raw.videoCredits === "0"
       ? null : integer(raw.videoCredits, 1, 100000000, "video editing credits"),
   };
   if (normalized.image_url && !/^https:\/\//i.test(normalized.image_url))
@@ -307,7 +307,9 @@ function assertPlanAvailable(entitlement, plan, now) {
     fail("failed-precondition", "You already have an active plan for this service. Buy again after it expires or its credits are used.");
 }
 function planHasBenefits(plan) {
-  return !planServices(plan).includes("poster") || plan.unlimitedDownloads === true || plan.downloads > 0;
+  const services = planServices(plan);
+  const videoReady = !services.includes("video") || (Number.isSafeInteger(plan.videoCredits) && plan.videoCredits > 0);
+  return videoReady && (!services.includes("poster") || plan.unlimitedDownloads === true || plan.downloads > 0);
 }
 function entitlementSummary(value, now) {
   if (value?.scope === "app" && Array.isArray(value.grants)) value = { ...value, grants: value.grants.map(g => (g.serviceType || "poster") === "poster" ? { ...g, unlimitedDownloads: true } : g) };
