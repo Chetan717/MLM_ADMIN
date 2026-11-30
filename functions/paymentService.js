@@ -439,15 +439,16 @@ function createPaymentService({
       // Return its identity so the client can reconcile the same purchase.
       if (!selected.purchase.orderId && selected.purchase.keyId === client.keyId)
         return checkout(selected.purchase);
-      if (
-        selected.purchase.keyId !== client.keyId ||
-        (selected.purchase.expiresAtMs <= time &&
-          selected.purchase.status !== "paid")
-      )
+      if (selected.purchase.keyId !== client.keyId)
         D.fail(
           "failed-precondition",
           "Checkout is no longer available. Check payment history.",
         );
+      // Recover a lost create response even after the checkout lifetime.
+      // Reconcile against the provider instead of reopening an expired order
+      // or returning an error that strands the browser's recovery record.
+      if (selected.purchase.expiresAtMs <= time && selected.purchase.status !== "paid")
+        return reconcile(selected.purchase, { closeUnpaid: true });
       return checkout(selected.purchase);
     }
     const purchase = selected.purchase;

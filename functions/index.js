@@ -3345,3 +3345,7 @@ exports.panelCreateR2AdminMediaUpload = onCall(
     return { ok: true, key, publicUrl: r2PublicObjectUrl(config,key), uploadUrl: createPresignedPutUrl(config,key,600,mime), expiresInSeconds:600 };
   },
 );
+
+// V17 membership browser handoff
+Object.assign(exports, require("./membershipHandoff"));
+

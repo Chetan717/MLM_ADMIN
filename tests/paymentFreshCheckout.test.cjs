@@ -18,3 +18,19 @@ test('authorized or uncertain provider payment cannot be closed',async()=>{for(c
 test('network failure cannot mark checkout closed',async()=>{const s=setup({offline:true});await assert.rejects(s.service.status(s.req({purchaseId:'p_old',closeUnpaid:true})),/offline/);assert.equal(s.data.get('paymentPurchases/p_old').status,'created');});
 test('new request cannot reuse old order even with same quote; no provider POST',async()=>{const s=setup();await assert.rejects(s.service.create(s.req({planId:'old',quoteId:'a'.repeat(64),requestId:'fresh',couponCode:''})),e=>e.code==='failed-precondition'&&e.details.pendingCheckout.purchaseId==='p_old');assert.equal(s.providerPosts(),0);});
 test('new quote cannot reuse old order; no provider POST',async()=>{const s=setup();await assert.rejects(s.service.create(s.req({planId:'new',quoteId:'b'.repeat(64),requestId:'fresh',couponCode:''})),e=>e.code==='failed-precondition'&&e.details.pendingCheckout.price.totalPaise===29382);assert.equal(s.providerPosts(),0);});
+test('V31 expired idempotent create replay recovers known order and returns failed, never a new provider POST',async()=>{
+ const s=setup({providerStatus:'attempted',paymentItems:[{status:'failed'}]});
+ const row=s.data.get('paymentPurchases/p_old');
+ const id=`p_${D.hash(`test:${row.uid}:lost_request`).slice(0,36)}`;
+ s.data.set('paymentPurchases/'+id,{...row,id,expiresAtMs:s.time-1});
+ const out=await s.service.create(s.req({planId:'old',quoteId:row.quoteId,requestId:'lost_request',couponCode:''}));
+ assert.equal(out.purchaseId,id);assert.equal(out.status,'failed');assert.equal(s.providerPosts(),0);
+});
+test('V31 expired replay with authorized attempt remains pending',async()=>{
+ const s=setup({providerStatus:'attempted',paymentItems:[{status:'authorized'}]});
+ const row=s.data.get('paymentPurchases/p_old');
+ const id=`p_${D.hash(`test:${row.uid}:lost_request`).slice(0,36)}`;
+ s.data.set('paymentPurchases/'+id,{...row,id,expiresAtMs:s.time-1});
+ const out=await s.service.create(s.req({planId:'old',quoteId:row.quoteId,requestId:'lost_request',couponCode:''}));
+ assert.equal(out.status,'pending');assert.equal(s.providerPosts(),0);
+});
