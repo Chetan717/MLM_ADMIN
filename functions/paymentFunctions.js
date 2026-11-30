@@ -298,7 +298,7 @@ module.exports = function paymentFunctions({
       wrap("payment_legacy_history_denied", service.legacyHistory),
     ),
     paymentEntitlement: onCall(
-      base,
+      { ...base, secrets },
       wrap("payment_entitlement_denied", service.entitlement),
     ),
     paymentReceipt: onCall(base, wrap("payment_receipt_denied", service.receipt)),

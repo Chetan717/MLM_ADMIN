@@ -256,10 +256,13 @@ function createPaymentService({
     const owner = await rate(request, "catalog");
     const [ctx, entitlement, lock] = await Promise.all([context(owner, directReader), readAppEntitlement(owner),
       ref("_paymentCheckoutLocks", D.hash(`${getConfig().mode}:${owner.uid}:app:mlmlive`)).get()]);
-    let pendingCheckout = null;
+    let pendingCheckout = null, latestCheckout = null;
     if (lock.data()?.purchaseId) {
       const pending = snapshotData(await ref(PURCHASES, lock.data().purchaseId).get());
-      if (pending?.uid === owner.uid && pending.mode === getConfig().mode && ["created", "pending", "creating", "creation_unknown"].includes(pending.status)) pendingCheckout = checkout(pending);
+      if (pending?.uid === owner.uid && pending.mode === getConfig().mode) {
+        latestCheckout = checkout(pending);
+        if (["created", "pending", "creating", "creation_unknown"].includes(pending.status)) pendingCheckout = latestCheckout;
+      }
     } else {
       // Legacy checkouts without a lock: bounded lookup, no history scan.
       const rows = await db.collection(PURCHASES).where("mode", "==", getConfig().mode).where("uid", "==", owner.uid)
@@ -276,7 +279,7 @@ function createPaymentService({
     return { mode: getConfig().mode, scope: "app", appId: "mlmlive", appName: "MLM LIVE",
       version: Number(ctx.catalog?.version || 0),
       plans: D.appPlans(ctx.catalog).filter((p) => p.Launch && D.planHasBenefits(p) && eligibility[p.serviceType || "poster"]),
-      entitlement, eligibility, pendingCheckout, activePlans, serverTimeMs: now(),
+      entitlement, eligibility, pendingCheckout, latestCheckout, activePlans, serverTimeMs: now(),
       suggestedCoupon: /^[A-Z0-9]{6}$/.test(ctx.user.mteamCouponCode || "") ? ctx.user.mteamCouponCode : "" };
   }
   async function quote(request) {
@@ -565,19 +568,16 @@ function createPaymentService({
           "failed-precondition",
           "Payment key changed. Ask Admin to reconcile with the original key.",
         );
-      if (
-        !D.validateProviderPayment(
-          { ...purchase, candidatePaymentId: payment.id },
-          payment,
-          order,
-        )
-      )
-        return { ...checkout(purchase), status: "pending" };
+      const captured = D.validateProviderPayment(
+        { ...purchase, candidatePaymentId: payment.id }, payment, order);
+      // A concurrent webhook may have already settled this exact payment.
+      // Stale provider reads must not downgrade a committed purchase.
       if (purchase.paymentId) {
         if (purchase.paymentId !== payment.id)
           D.fail("permission-denied", "Purchase already has another payment.");
         return checkout(purchase);
       }
+      if (!captured) return { ...checkout(purchase), status: "pending" };
       const paymentRef = ref("_razorpayPayments", payment.id),
         entRef = entitlementRef(purchase.uid, purchase.mode);
       const [paymentOwner, ent] = await Promise.all([
@@ -657,6 +657,7 @@ function createPaymentService({
       });
       tx.update(purchaseRef, {
         status,
+        paymentConfirmationRequired: false,
         paymentId: payment.id,
         subscriptionId,
         paidAtMs: time,
@@ -773,6 +774,21 @@ function createPaymentService({
     )
       D.fail("permission-denied", "Payment signature verification failed.");
     const client = gateway();
+    if (purchase.keyId !== client.keyId) D.fail("failed-precondition", "Original payment key is required for verification.");
+    // Store the signed callback's payment ID before querying the provider.
+    // This is recovery evidence only, never payment authority. A lost response
+    // or lagging order-payments list can now be recovered by exact payment ID.
+    await db.runTransaction(async tx => {
+      const purchaseRef = ref(PURCHASES, purchase.id);
+      const current = snapshotData(await tx.get(purchaseRef));
+      if (!current || current.uid !== owner.uid || current.mode !== purchase.mode || current.orderId !== purchase.orderId)
+        D.fail("permission-denied", "Purchase changed during verification.");
+      if (!current.paymentId) tx.update(purchaseRef, {
+        confirmationPaymentId: request.data.razorpay_payment_id,
+        status: "pending", paymentConfirmationRequired: true, updatedAtMs: now(),
+        nextReconcileAtMs: now() + 60 * 1000,
+      });
+    });
     const [payment, order] = await Promise.all([
       client.fetchPayment(request.data.razorpay_payment_id),
       client.fetchOrder(purchase.orderId),
@@ -784,7 +800,8 @@ function createPaymentService({
         ? { ...payment, status: "captured", captured: true }
         : payment;
     const result = await settle(purchase.id, checked, order);
-    if (payment.amount_refunded) {
+    if (result.status === "pending") audit("payment_capture_waiting", { purchaseId: purchase.id, paymentStatus: payment.status, orderStatus: order.status });
+    if (payment.amount_refunded && result.status !== "pending") {
       await applyReversal(purchase.id, payment, false);
       return checkout((await ref(PURCHASES, purchase.id).get()).data());
     }
@@ -817,6 +834,25 @@ function createPaymentService({
         };
     }
     const order = await client.fetchOrder(purchase.orderId);
+    // Recover using the signed callback ID, or the already settled ID for
+    // scheduled refund checks. Never rely on an eventually consistent list alone.
+    let hintedPayment = null;
+    const hint = purchase.paymentId || purchase.confirmationPaymentId;
+    if (hint) {
+      hintedPayment = await client.fetchPayment(D.id(hint, "payment ID"));
+      if (hintedPayment?.id !== hint) D.fail("permission-denied", "Provider payment ID mismatch.");
+      const checked = hintedPayment.status === "refunded" ? { ...hintedPayment, status: "captured", captured: true } : hintedPayment;
+      D.validateProviderPayment({ ...purchase, candidatePaymentId: hint }, checked, order);
+      if (["captured", "refunded"].includes(hintedPayment.status)) {
+        const result = await settle(purchase.id, checked, order);
+        if (result.status === "pending") audit("payment_capture_waiting", { purchaseId: purchase.id, paymentStatus: hintedPayment.status, orderStatus: order.status });
+        if (hintedPayment.amount_refunded && result.status !== "pending") {
+          await applyReversal(purchase.id, hintedPayment, false);
+          return checkout((await ref(PURCHASES, purchase.id).get()).data());
+        }
+        return result;
+      }
+    }
     const list = await client.fetchOrderPayments(purchase.orderId);
     if (!order || order.id !== purchase.orderId || order.amount !== purchase.price.totalPaise || order.currency !== "INR" || !Number.isSafeInteger(order.amount_paid) || order.amount_paid < 0 || !Array.isArray(list?.items) || list.items.length >= 100 || (Number.isFinite(list.count) && list.count > list.items.length))
       D.fail("unavailable", "Payment status could not be confirmed. Check again before paying.");
@@ -833,7 +869,7 @@ function createPaymentService({
           ? { ...payment, status: "captured", captured: true }
           : payment;
       const result = await settle(purchase.id, checked, order);
-      if (payment.amount_refunded) {
+      if (payment.amount_refunded && result.status !== "pending") {
         await applyReversal(purchase.id, payment, false);
         return checkout((await ref(PURCHASES, purchase.id).get()).data());
       }
@@ -841,7 +877,7 @@ function createPaymentService({
     }
     const waiting = order.status === "paid" || order.amount_paid > 0 ||
       !["created", "attempted"].includes(order.status) ||
-      list.items.some(p => p.status !== "failed");
+      list.items.some(p => p.status !== "failed") || Boolean(hintedPayment && hintedPayment.status !== "failed");
     const expired = purchase.expiresAtMs < now();
     const close = !waiting && (closeUnpaid || expired || Boolean(purchase.checkoutClosedAtMs));
     if (close || waiting) {
@@ -884,7 +920,7 @@ function createPaymentService({
       )
     )
       return checkout(purchase);
-    return reconcile(purchase, { closeUnpaid: request.data.closeUnpaid !== false });
+    return reconcile(purchase, { closeUnpaid: request.data.closeUnpaid === true });
   }
   async function history(request) {
     D.input(request.data || {}, ["cursor"]);
@@ -977,8 +1013,23 @@ function createPaymentService({
     };
   }
   async function entitlement(request) {
-    D.input(request.data || {}, []);
+    D.input(request.data || {}, ["reconcilePending"]);
+    if (request.data?.reconcilePending !== undefined && typeof request.data.reconcilePending !== "boolean")
+      D.fail("invalid-argument", "Invalid membership refresh.");
     const owner = await rate(request, "entitlement");
+    // Android WebView and Chrome do not share local storage. On explicit
+    // membership refresh, look up this account's existing server checkout.
+    // No new orders, no scans and no closing of an unpaid checkout here.
+    if (request.data?.reconcilePending === true) {
+      const lock = snapshotData(await ref("_paymentCheckoutLocks", D.hash(`${getConfig().mode}:${owner.uid}:app:mlmlive`)).get());
+      if (lock?.purchaseId) {
+        const purchase = snapshotData(await ref(PURCHASES, lock.purchaseId).get());
+        if (purchase?.uid === owner.uid && purchase.mode === getConfig().mode && ["created", "pending", "creating", "creation_unknown", "expired", "failed"].includes(purchase.status)) {
+          try { await reconcile(purchase, { closeUnpaid: false }); }
+          catch (e) { audit("payment_membership_refresh_reconcile_failed", { purchaseId: purchase.id, code: e.code || "internal" }); }
+        }
+      }
+    }
     return { entitlement: await readAppEntitlement(owner) };
   }
   async function receipt(request) {
