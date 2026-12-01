@@ -91,9 +91,9 @@ function serviceFixture() {
 }
 test("quote derives account coupon and presents explicit full price when assignment expires",async()=>{
   const f=serviceFixture(), get=()=>f.service.quote(f.req({planId:"video",couponCode:"DIFFER"}));
-  const discounted=await get();assert.equal(discounted.couponCode,"ASSIGN");assert.equal(discounted.price.totalPaise,10620);
+  const discounted=await get();assert.equal(discounted.couponCode,"ASSIGN");assert.equal(discounted.price.totalPaise,9000);
   f.rows.get("couponcode/a").active=false;
-  const full=await get();assert.equal(full.couponCode,"");assert.equal(full.price.totalPaise,11800);assert.match(full.couponNotice,/unavailable/);
+  const full=await get();assert.equal(full.couponCode,"");assert.equal(full.price.totalPaise,10000);assert.match(full.couponNotice,/unavailable/);
   await assert.rejects(f.service.create(f.req({planId:"video",requestId:"r1",quoteId:discounted.quoteId,couponCode:"ASSIGN"})),/changed/);
 });
 test("ambiguous creation only unlocks after two complete separated receipt lookups",async()=>{

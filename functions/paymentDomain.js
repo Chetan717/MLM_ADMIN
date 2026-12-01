@@ -138,8 +138,9 @@ function calculatePrice(plan, coupon = null) {
   const discountBps = coupon ? bps(coupon.user_discount) : 0;
   const discountPaise = percentageOf(basePaise, discountBps);
   const taxablePaise = basePaise - discountPaise;
-  // Preserve the existing app rule: discount first, then 18% GST.
-  const gstBps = 1800;
+  // New quotes: no GST collected while MLMLIVE is not required to register.
+  // Keep the price schema; existing orders retain their frozen price snapshots.
+  const gstBps = 0;
   const gstPaise = percentageOf(taxablePaise, gstBps);
   const totalPaise = taxablePaise + gstPaise;
   if (totalPaise < 100 || totalPaise > MAX_AMOUNT_PAISE)

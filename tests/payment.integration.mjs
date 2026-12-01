@@ -78,7 +78,7 @@ test('all accounts use the central app catalog without a company or MLM profile'
   await assert.rejects(service.catalog({ data: {} }), { code: 'unauthenticated' });
 });
 test('create rederives exact price and rejects extra amount/user fields, stale quotes and inactive coupons', async () => {
-  const q = await quote('SAVE10'); assert.equal(q.price.totalPaise, 106200);
+  const q = await quote('SAVE10'); assert.equal(q.price.totalPaise, 90000);
   await assert.rejects(service.create(req({ planId: plan.planId, quoteId: q.quoteId, requestId: 'a', amount: 1 })), { code: 'invalid-argument' });
   await db.doc('appPlans/main').update({ Plans: [{ ...plan, PlanAmount: 1200 }] });
   await assert.rejects(create(q), { code: 'failed-precondition' }); assert.equal(posts, 0);
@@ -108,7 +108,7 @@ test('authorized payment cannot activate; captured payment does, using frozen se
   await db.doc('appPlans/main').update({ Plans: [{ ...plan, PlanAmount: 2500 }] });
   const payment = capture(order); const result = await verify(order, payment); assert.equal(result.status, 'paid');
   const sub = (await db.doc(`paymentTestSubscriptions/${result.subscriptionId}`).get()).data();
-  assert.equal(sub.PaymentAmount, 1062); assert.equal(sub.gstAmount, 162); assert.equal(sub.discountAmount, 100); assert.equal(sub.download, 50);
+  assert.equal(sub.PaymentAmount, 900); assert.equal(sub.gstAmount, 0); assert.equal(sub.discountAmount, 100); assert.equal(sub.download, 50);
   assert.deepEqual(sub.commissions.map(r => r.amountPaise), [18000, 1800]);
 });
 test('forged signature, wrong owner, currency, amount and order are refused', async () => {
@@ -128,18 +128,18 @@ test('verification and duplicate webhooks racing activate once, account money on
   await service.webhook(payload, 'evt_1');
   assert.equal((await db.collection('paymentTestSubscriptions').get()).size, 1);
   assert.equal((await db.collection('paymentCommissions').get()).size, 2);
-  const stats = (await db.doc('paymentStats/test_global').get()).data(); assert.equal(stats.paidOrders, 1); assert.equal(stats.netReceivedPaise, 106200);
+  const stats = (await db.doc('paymentStats/test_global').get()).data(); assert.equal(stats.paidOrders, 1); assert.equal(stats.netReceivedPaise, 90000);
 });
 test('partial/full refunds reverse money monotonically, revoke benefits and cannot be undone by captured replays', async () => {
   const order = await create(await quote('SAVE10')), payment = capture(order); await verify(order, payment);
-  payment.amount_refunded = 53100; payments.set(payment.id, payment);
+  payment.amount_refunded = 45000; payments.set(payment.id, payment);
   const payload = { event: 'refund.processed', payload: { refund: { entity: { payment_id: payment.id } } } };
   await service.webhook(payload, 'evt_partial'); await service.webhook(payload, 'evt_partial');
-  assert.equal((await db.doc('paymentStats/test_global').get()).data().netReceivedPaise, 53100);
+  assert.equal((await db.doc('paymentStats/test_global').get()).data().netReceivedPaise, 45000);
   assert.equal((await service.history(req({}))).entitlement.status, 'expired');
-  payment.amount_refunded = 106200; payment.status = 'refunded'; payments.set(payment.id, payment); await service.webhook(payload, 'evt_full');
+  payment.amount_refunded = 90000; payment.status = 'refunded'; payments.set(payment.id, payment); await service.webhook(payload, 'evt_full');
   await service.webhook({ event: 'payment.captured', payload: { payment: { entity: payment } } }, 'evt_old_capture');
-  const stats = (await db.doc('paymentStats/test_global').get()).data(); assert.equal(stats.refundedPaise, 106200); assert.equal(stats.netReceivedPaise, 0); assert.equal(stats.paidOrders, 1);
+  const stats = (await db.doc('paymentStats/test_global').get()).data(); assert.equal(stats.refundedPaise, 90000); assert.equal(stats.netReceivedPaise, 0); assert.equal(stats.paidOrders, 1);
   const ledger = (await db.doc(`paymentCommissions/${order.purchaseId}_seller`).get()).data(); assert.equal(ledger.reversedPaise, 18000);
 });
 test('refund before first confirmation records received/refunded totals but never gives active benefits', async () => {
@@ -199,11 +199,11 @@ test('refund tax allocation always sums exactly to refunded paise', async () => 
   await db.doc('users/user_a').update({mteamCouponCode:''});
   await db.doc('appPlans/main').update({ Plans: [{ ...plan, PlanAmount: '1.03' }] });
   const checkout = await create(await quote()), payment = capture(checkout); await verify(checkout, payment);
-  assert.equal(payment.amount, 122);
-  payment.amount_refunded = 61; payments.set(payment.id, payment);
+  assert.equal(payment.amount, 103);
+  payment.amount_refunded = 51; payments.set(payment.id, payment);
   await service.webhook({ event: 'refund.processed', payload: { refund: { entity: { payment_id: payment.id } } } }, 'refund_odd_paise');
   const stats = (await db.doc('paymentStats/test_global').get()).data();
-  assert.equal(stats.gstRefundedPaise + stats.taxableRefundedPaise, 61);
+  assert.equal(stats.gstRefundedPaise + stats.taxableRefundedPaise, 51);
 });
 test('signed-in App callables work without attestation while identity checks and app scope remain enforced', async () => {
   process.env.GCLOUD_PROJECT = PROJECT;
@@ -214,7 +214,7 @@ test('signed-in App callables work without attestation while identity checks and
   assert.equal(catalog.scope, 'app');
   assert.equal(catalog.plans[0].PlanAmount, 1000);
   const priced = await handlers.paymentQuote.run(req({ planId: plan.planId }));
-  assert.equal(priced.price.totalPaise, 106200);
+  assert.equal(priced.price.totalPaise, 90000);
   await assert.rejects(handlers.paymentCatalog.run({ data: command.data }), { code: 'unauthenticated' });
   await assert.rejects(handlers.paymentCatalog.run(req({ companyId: 'company_b' })), { code: 'invalid-argument' });
 });

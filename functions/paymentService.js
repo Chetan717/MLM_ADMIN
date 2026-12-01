@@ -654,7 +654,7 @@ function createPaymentService({
         discountAmount: purchase.price.discountPaise / 100,
         discountPercent: purchase.price.discountBps / 100,
         gstAmount: purchase.price.gstPaise / 100,
-        gstPercent: 18,
+        gstPercent: (purchase.price.gstBps ?? (purchase.price.gstPaise > 0 ? 1800 : 0)) / 100,
         taxableAmount: purchase.price.taxablePaise / 100,
         amountPaise: purchase.price.totalPaise,
         refundedPaise,
@@ -1106,12 +1106,31 @@ function createPaymentService({
     const purchase = await owned(owner, request.data.purchaseId);
     if (!purchase.paymentId || !["paid", "refunded", "partially_refunded", "disputed"].includes(purchase.status))
       D.fail("failed-precondition", "An invoice is available after payment has been verified.");
+    // Optional receipt-only enrichment. Never alter a purchase or entitlement.
+    // Only the authenticated owner of a verified UPI purchase can receive its VPA and RRN.
+    let upiId = null, upiRrn = null;
+    if (purchase.paymentMethod === "upi") {
+      try {
+        if (credentials.permittedKey(getConfig(), purchase)) {
+          const payment = await gateway().fetchPayment(purchase.paymentId);
+          if (payment.id === purchase.paymentId && payment.order_id === purchase.orderId &&
+              payment.amount === purchase.price.totalPaise && payment.currency === "INR" &&
+              payment.method === "upi" && (payment.captured === true || ["captured", "refunded"].includes(payment.status))) {
+            const vpa = payment.vpa || payment.upi?.vpa;
+            if (typeof vpa === "string" && vpa.length <= 180 && /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+$/.test(vpa)) upiId = vpa;
+            // Razorpay returns the original UPI bank reference as acquirer_data.rrn.
+            const rrn = payment.acquirer_data?.rrn;
+            if (typeof rrn === "string" && /^[0-9]{12}$/.test(rrn)) upiRrn = rrn;
+          }
+        }
+      } catch (_) { /* Provider outage or missing credentials must not block invoice download. */ }
+    }
     return { invoice: { merchant: "MLM LIVE", invoiceId: purchase.id,
       customerName: purchase.userName || "Customer", mobileNo: owner.mobileNo,
       planName: purchase.plan.PlanName, serviceType: purchase.plan.serviceType || "poster",
       durationDays: purchase.plan.Day_value, currency: "INR", price: purchase.price,
       orderId: purchase.orderId, paymentId: purchase.paymentId,
-      paymentMethod: purchase.paymentMethod || "Razorpay", mode: purchase.mode,
+      paymentMethod: purchase.paymentMethod || "Razorpay", ...(upiId ? { upiId } : {}), ...(upiRrn ? { upiRrn } : {}), mode: purchase.mode,
       status: purchase.status, paidAtMs: purchase.paidAtMs || purchase.createdAtMs,
       startsAtMs: purchase.startsAtMs || 0, expiresAtMs: purchase.subscriptionExpiresAtMs || 0,
       refundedPaise: purchase.refundedPaise || 0 } };

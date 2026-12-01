@@ -305,7 +305,7 @@ module.exports = function paymentFunctions({
       { ...base, secrets },
       wrap("payment_entitlement_denied", service.entitlement),
     ),
-    paymentReceipt: onCall(base, wrap("payment_receipt_denied", service.receipt)),
+    paymentReceipt: onCall({ ...base, secrets }, wrap("payment_receipt_denied", service.receipt)),
     panelSavePaymentCompany: onCall(
       base,
       wrap("payment_company_write_denied", companySave),

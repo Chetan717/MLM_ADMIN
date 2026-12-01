@@ -11,10 +11,19 @@ test('money is integer paise with a maximum of two decimal places', () => {
   assert.equal(D.money(399), 39900);
   for (const value of [-1, '0.001', Infinity, NaN, '1e3', {}, true, '', ' 500']) assert.throws(() => D.money(value));
 });
-test('discount then GST rounds half up to paise, not whole rupees', () => {
-  assert.deepEqual(D.calculatePrice(plan, { user_discount: '12.50' }), { currency: 'INR', basePaise: 99999, discountBps: 1250, discountPaise: 12500, taxablePaise: 87499, gstBps: 1800, gstPaise: 15750, totalPaise: 103249 });
+test('discount rounds half up to paise, with no GST on new orders', () => {
+  assert.deepEqual(D.calculatePrice(plan, { user_discount: '12.50' }), { currency: 'INR', basePaise: 99999, discountBps: 1250, discountPaise: 12500, taxablePaise: 87499, gstBps: 0, gstPaise: 0, totalPaise: 87499 });
   assert.throws(() => D.calculatePrice(plan, { user_discount: 100 }));
-  assert.throws(() => D.calculatePrice({ PlanAmount: '100000' }));
+  assert.equal(D.calculatePrice({ PlanAmount: '100000' }).totalPaise, 10000000);
+  assert.throws(() => D.calculatePrice({ PlanAmount: '100000.01' }));
+});
+test('all new plan types charge the exact configured price without GST', () => {
+  for (const serviceType of ['poster', 'video', 'combo']) {
+    for (const [PlanAmount, expected] of [[1,100],[249,24900],[499,49900],[999,99900]]) {
+      const result = D.calculatePrice({...plan, serviceType, PlanAmount});
+      assert.equal(result.totalPaise, expected); assert.equal(result.gstBps, 0); assert.equal(result.gstPaise, 0);
+    }
+  }
 });
 test('legacy plans get deterministic IDs; stable IDs survive price edits and reorder', () => {
   const a = D.normalizePlan(plan, 'c1'), b = D.normalizePlan(plan, 'c1');
