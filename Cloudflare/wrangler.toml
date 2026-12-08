@@ -1,0 +1,13 @@
+name = "mlmlive-task-management"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+[vars]
+FIREBASE_PROJECT_ID = "mlmbooster-a4887"
+WEB_ORIGINS = "https://mlm-admin-smoky.vercel.app,https://REPLACE-MARKETING-DOMAIN"
+[[d1_databases]]
+binding = "DB"
+database_name = "mlmlive-tasks"
+database_id = "437a128e-cd3b-4f6a-bba6-259debf36d02"
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "mlmlive-task-files"

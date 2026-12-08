@@ -11,8 +11,9 @@ import {
   updateDoc,
   where,
   writeBatch,
-} from "firebase/firestore";
-import { db } from "../../../Firebase";
+} from "../../Utils/taskApi";
+const db = null;
+import { TaskFilePicker, TaskFiles } from "../../components/TaskFiles";
 import { COLLECTIONS } from "../../collections";
 import { getAdminSession } from "../../Utils/adminSession";
 import {
@@ -139,6 +140,7 @@ function TaskFormModal({
     assignedRoleKey: existingRole.key,
   });
   const [error, setError] = useState("");
+  const [files, setFiles] = useState([]);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -149,6 +151,7 @@ function TaskFormModal({
     }
     try {
       await onSave({
+        files,
         name: form.name.trim(),
         taskDate: form.taskDate,
         description: form.description.trim(),
@@ -219,6 +222,7 @@ function TaskFormModal({
             Description
             <textarea rows={5} value={form.description} maxLength={2000} onChange={(event) => set("description", event.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-800 dark:text-gray-200 resize-y normal-case font-normal" />
           </label>
+          {(!task || task.canUploadFiles) && <TaskFilePicker files={files} setFiles={setFiles} existing={task?.attachmentCount || 0} />}
           {error && <p className="text-xs text-red-500">{error}</p>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300">Cancel</button>
@@ -318,7 +322,7 @@ export default function TaskManagement() {
       },
       (taskError) => {
         console.error(taskError);
-        setError("Tasks could not be loaded. Apply the included creator-visibility Firestore rule update and try again.");
+        setError("Tasks could not be loaded. Check Cloudflare Task API configuration.");
         setLoading(false);
       },
     ));
@@ -410,7 +414,7 @@ export default function TaskManagement() {
       setCreating(false);
     } catch (createError) {
       console.error(createError);
-      setError("Task could not be created. Apply the included Admin create rule and try again.");
+      setError("Task could not be created. Check Task API configuration and permissions.");
       throw createError;
     } finally {
       setSaving(false);
@@ -430,7 +434,7 @@ export default function TaskManagement() {
         updatedByPanel: "admin",
       };
       await updateDoc(doc(db, COLLECTIONS.TASKM, editing.id), updates);
-      setTasks((items) => items.map((item) => item.id === editing.id ? { ...item, ...payload } : item));
+      setTasks((items) => items.map((item) => item.id === editing.id ? { ...item, ...Object.fromEntries(Object.entries(payload).filter(([key])=>key!=="files")) } : item));
       setEditing(null);
     } catch (saveError) {
       console.error(saveError);
@@ -595,7 +599,7 @@ export default function TaskManagement() {
                     <td className="px-4 py-3"><input type="checkbox" checked={selected.has(task.id)} onChange={() => toggleOne(task.id)} aria-label={`Select ${task.name}`} className="accent-violet-600" /></td>
                     <td className="px-4 py-3 min-w-[260px]">
                       <p className="font-semibold text-gray-800 dark:text-gray-100">{task.name || "Untitled Task"}</p>
-                      <p className="text-xs text-gray-400 mt-1 line-clamp-2 max-w-md" title={task.description}>{task.description || "—"}</p>
+                      <p className="text-xs text-gray-400 mt-1 line-clamp-2 max-w-md" title={task.description}>{task.description || "—"}</p><TaskFiles task={task} />
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300">{formatDate(task.taskDate)}</td>
                     <td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.companyName || <span className="text-gray-300">Optional</span>}</td>

@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, data TEXT NOT NULL, role TEXT NOT NULL, team TEXT NOT NULL, creator TEXT NOT NULL, event TEXT NOT NULL, created TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS task_role ON tasks(role,created);
+CREATE INDEX IF NOT EXISTS task_team ON tasks(team,created);
+CREATE INDEX IF NOT EXISTS task_creator ON tasks(creator,created);
+CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, task TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, object_key TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS attachment_task ON attachments(task);
+CREATE TABLE IF NOT EXISTS seen(actor TEXT NOT NULL, task TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, event TEXT NOT NULL, PRIMARY KEY(actor,task));

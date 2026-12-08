@@ -1,3 +1,4 @@
+import { TaskBell } from "./TaskFiles";
 import { Moon, Sun,ListUl } from "@gravity-ui/icons";
 import { useGeneralData } from "../Context/GeneralContext";
 import { useNavigate } from "react-router";
@@ -42,6 +43,7 @@ export default function Header({
 
       {/* Right controls */}
       <div className="flex items-center gap-2 ml-auto flex-shrink-0">
+        <TaskBell onOpen={()=>navigate("/taskmanagement")} />
         <button onClick={() => { if (window.dispatchEvent(new CustomEvent("admin:route-request", { detail: { destination: "/security" }, cancelable: true }))) navigate("/security"); }} className="px-3 py-2 rounded-xl text-sm font-semibold text-violet-600 hover:bg-violet-50">Login Activity</button>
       
         <button
