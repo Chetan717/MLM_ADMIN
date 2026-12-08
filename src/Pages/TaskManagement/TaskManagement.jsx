@@ -14,7 +14,7 @@ import {
   writeBatch,
 } from "../../Utils/taskApi";
 const db = null;
-import { TaskFilePicker, TaskFiles, TaskDetails } from "../../components/TaskFiles";
+import { TaskFilePicker, TaskFiles, TaskDetails, TopuplineEditor, TaskNameSelect, TaskThumbs } from "../../components/TaskFiles";
 import { COLLECTIONS } from "../../collections";
 import { getAdminSession } from "../../Utils/adminSession";
 import {
@@ -142,27 +142,33 @@ function TaskFormModal({
   });
   const [error, setError] = useState("");
   const [files, setFiles] = useState([]);
+  const [entries,setEntries]=useState(task?.topuplineEntries || []);
+  const [entryFiles,setEntryFiles]=useState({});
+  const top=form.name === "Add Topupline";
+  const editable=!task || task.canUploadFiles;
 
   const submit = async (event) => {
     event.preventDefault();
+    if(top && editable && (!entries.length || entries.some(e=>!e.name.trim()||!e.company.trim()))){setError("Add at least one entry with Name and Company.");return;}
     const selectedRole = getTaskRole(form.assignedRoleKey);
-    if (!form.name.trim() || !form.taskDate || !form.description.trim() || !normalizeTaskRoleKey(selectedRole.key)) {
+    if (!form.name.trim() || !form.taskDate || (!top && !form.description.trim()) || !normalizeTaskRoleKey(selectedRole.key)) {
       setError("Name, date, description and assigned role are required.");
       return;
     }
     try {
       await onSave({
-        files,
+        files: top ? Object.entries(entryFiles).flatMap(([entryId,fs])=>fs.map(file=>({file,entryId}))) : files,
+        ...(top && editable ? {topuplineEntries:entries} : {}),
         name: form.name.trim(),
         taskDate: form.taskDate,
-        description: form.description.trim(),
+        description: form.description.trim() || (top ? "Add Topupline" : ""),
         companyName: form.companyName.trim(),
         status: form.status,
         assignedRoleKey: selectedRole.key,
         assignedRole: selectedRole.label,
       });
-    } catch {
-      setError("Task could not be saved. Check access and try again.");
+    } catch (e) {
+      setError(e.message || "Task could not be saved.");
     }
   };
 
@@ -189,7 +195,7 @@ function TaskFormModal({
           <div className="grid sm:grid-cols-2 gap-4">
             <label className="space-y-1.5 text-xs font-semibold text-gray-500 uppercase tracking-wide">
               Task Name
-              <input value={form.name} maxLength={120} onChange={(event) => set("name", event.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-800 dark:text-gray-200 normal-case font-normal" />
+              <TaskNameSelect value={form.name} disabled={saving || (!!task && !editable)} locked={!!task} onChange={v=>{set("name",v);if(v==="Add Topupline" || top)setFiles([]);if(v==="Add Topupline"&&!entries.length)setEntries([{id:crypto.randomUUID(),name:"",company:""}]);}} />
             </label>
             <label className="space-y-1.5 text-xs font-semibold text-gray-500 uppercase tracking-wide">
               Task Date
@@ -223,7 +229,7 @@ function TaskFormModal({
             Description
             <textarea rows={5} value={form.description} maxLength={2000} onChange={(event) => set("description", event.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-800 dark:text-gray-200 resize-y normal-case font-normal" />
           </label>
-          {(!task || task.canUploadFiles) && <TaskFilePicker files={files} setFiles={setFiles} disabled={saving} existing={task?.attachmentCount || 0} />}
+          {top ? <TopuplineEditor task={task} entries={entries} setEntries={setEntries} entryFiles={entryFiles} setEntryFiles={setEntryFiles} disabled={saving || !editable}/> : editable && <TaskFilePicker files={files} setFiles={setFiles} disabled={saving} existing={task?.attachmentCount || 0} />}
           {error && <p className="text-xs text-red-500">{error}</p>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300">Cancel</button>
@@ -504,7 +510,7 @@ export default function TaskManagement() {
           <div className="flex items-center gap-2">
             <span className="text-violet-600"><IconTasks /></span>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Task Workspace</h1>
-            <span className="task-v3-label">Dashboard v3 · Task Management</span>
+            <span className="task-v3-label">Dashboard v4 · Task Management</span>
           </div>
           <p className="text-sm text-gray-400 mt-1">
             {isMasterAdmin
@@ -590,18 +596,18 @@ export default function TaskManagement() {
               <thead>
                 <tr className="bg-gray-50 dark:bg-gray-800/60 border-b border-gray-100 dark:border-gray-800">
                   <th className="px-4 py-3 text-left"><input type="checkbox" checked={pageSelected} onChange={togglePage} aria-label="Select current page" className="accent-violet-600" /></th>
-                  {['Task', 'Date', 'Company', 'Assigned Role', 'Created By', 'Status', 'Actions'].map((heading) => <th key={heading} className="px-4 py-3 text-left text-[11px] uppercase tracking-wider text-gray-500 font-bold whitespace-nowrap">{heading}</th>)}
+                  {['Sr. No.', 'Task', 'Date', 'Company', 'Assigned Role', 'Created By', 'Status', 'Actions'].map((heading) => <th key={heading} className="px-4 py-3 text-left text-[11px] uppercase tracking-wider text-gray-500 font-bold whitespace-nowrap">{heading}</th>)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-gray-800">
                 {pageItems.length === 0 ? (
-                  <tr><td colSpan={8} className="px-4 py-16 text-center text-gray-400"><div className="task-v3-empty"><IconTasks /><strong>No tasks found</strong><span>Create a task or adjust your filters.</span>{canCreateTask && <button type="button" onClick={() => setCreating(true)} className="task-admin-primary">+ Create Task</button>}</div></td></tr>
-                ) : pageItems.map((task) => (
+                  <tr><td colSpan={9} className="px-4 py-16 text-center text-gray-400"><div className="task-v3-empty"><IconTasks /><strong>No tasks found</strong><span>Create a task or adjust your filters.</span>{canCreateTask && <button type="button" onClick={() => setCreating(true)} className="task-admin-primary">+ Create Task</button>}</div></td></tr>
+                ) : pageItems.map((task, index) => (
                   <tr key={task.id} className={`hover:bg-gray-50/70 dark:hover:bg-gray-800/30 ${selected.has(task.id) ? "bg-violet-50/50 dark:bg-violet-500/5" : ""}`}>
                     <td className="task-v3-select px-4 py-3"><input type="checkbox" checked={selected.has(task.id)} onChange={() => toggleOne(task.id)} aria-label={`Select ${task.name}`} className="accent-violet-600" /></td>
-                    <td className="task-v3-name px-4 py-3 min-w-[260px]">
+                    <td className="task-serial">{(page-1)*pageSize+index+1}</td><td className="task-v3-name px-4 py-3 min-w-[260px]">
                       <p className="font-semibold text-gray-800 dark:text-gray-100">{task.name || "Untitled Task"}</p>
-                      <p className="text-xs text-gray-400 mt-1 line-clamp-2 max-w-md" title={task.description}>{task.description || "—"}</p><TaskFiles task={task} />
+                      <p className="text-xs text-gray-400 mt-1 line-clamp-2 max-w-md" title={task.description}>{task.description || "—"}</p><TaskThumbs task={task} />
                     </td>
                     <td data-label="Task date" className="px-4 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300">{formatDate(task.taskDate)}</td>
                     <td data-label="Company" className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.companyName || <span className="text-gray-300">Optional</span>}</td>
