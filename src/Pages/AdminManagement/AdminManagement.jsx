@@ -27,6 +27,7 @@ const ALL_TABS = [
   { id: "adminmanagement",      label: "Admin Management" },
   { id: "templatedata",         label: "Template Data Report" },
   { id: "taskmanagement",       label: "Task Management" },
+  { id: "popups",               label: "App Popups" },
   { id: "notifications",        label: "App Notifications — Send" },
 ];
 

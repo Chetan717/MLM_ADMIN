@@ -104,6 +104,7 @@ const OWNER_TABS = [
   "templatedata",
   "taskmanagement",
   "security",
+  "popups",
   "notifications",
   "templates_delete"
 ];
@@ -3217,6 +3218,17 @@ exports.panelSendPushNotification = onCall(
 );
 
 
+// The calling media handler has already validated the admin session.
+async function requirePopupManager(token) {
+  if (token.actorType === "owner" && token.role === "Master Admin") return;
+  if (token.actorType === "subuser" && token.adminId && Array.isArray(token.tabs) && token.tabs.includes("popups")) {
+    const member = (await db.collection("adminuser").doc(token.adminId).get()).data();
+    if (member?.active === true && member.ownerAdminId === token.ownerAdminId
+        && Array.isArray(member.assigntab) && member.assigntab.includes("popups")) return;
+  }
+  throw new HttpsError("permission-denied", "App Popups access is required.");
+}
+
 // General Admin media upload: short-lived R2 PUT URL, scoped by panel permissions.
 // No Firebase Storage fallback. References are never physically deleted here.
 exports.panelCreateR2AdminMediaUpload = onCall(
@@ -3225,10 +3237,13 @@ exports.panelCreateR2AdminMediaUpload = onCall(
     await requireSession(request);
     // Reuse the existing authenticated R2 handler. No new callable, trigger or
     // scheduled function is added. App clients only GET the public CDN object.
+    if (request.data?.operation === "listPopupCompanies") {
+      await requirePopupManager(request.auth.token);
+      const snapshot = await db.collection("mlmcomp").select("name", "companyName").get();
+      return { items: snapshot.docs.map(row => ({ id: row.id, name: row.data().name || row.data().companyName || row.id })) };
+    }
     if (request.data?.operation === "publishPopups") {
-      if (request.auth?.token?.panel !== "admin" || request.auth.token.role !== "Master Admin" || request.auth.token.actorType !== "owner") {
-        throw new HttpsError("permission-denied", "Only Master Admin can publish app popups.");
-      }
+      await requirePopupManager(request.auth.token);
       try {
         return await withTemplateCatalogLock(async () => {
           const popupRef = db.collection("popup").doc("popup");
@@ -3277,14 +3292,13 @@ exports.panelCreateR2AdminMediaUpload = onCall(
                   ? ["graphics", "music"]
                   : [];
 
-        if (
-          !needed.length ||
-          (!roleMaster && !needed.some((tab) => tabs.includes(tab)))
-        ) {
-          throw new HttpsError(
-            "permission-denied",
-            "This media section is not assigned to your admin account.",
-          );
+        const popupImage = /^graphics\/popups\/[A-Za-z0-9_-]{1,100}$/.test(path)
+          && mime === "image/webp" && /^[A-Za-z0-9_-]+\.webp$/i.test(filename);
+        if (!needed.length || (!roleMaster && !needed.some((tab) => tabs.includes(tab)))) {
+          if (!popupImage) {
+            throw new HttpsError("permission-denied", "This media section is not assigned to your admin account.");
+          }
+          await requirePopupManager(request.auth.token);
         }
 
         if (scope === "notifications") {

@@ -4,20 +4,20 @@ import { useAdminAuth } from "../../Auth/AdminAuthContext";
 import { GENERAL_SELECT_TYPES, MLM_SELECT_TYPES } from "../Templates/Constant";
 import ImageUploadInput from "../../Utils/Imageuploadinput";
 import { POPUP_PAGES, popupPreview, emptyPopupDocument } from "../../Utils/popupModel";
-import { loadPopupSettings, savePopupSettings, publishPopupSettings, loadPopupCompanies, loadPopupTemplates } from "./popupRepository";
+import { canManagePopups, loadPopupSettings, savePopupSettings, publishPopupSettings, loadPopupCompanies, loadPopupTemplates } from "./popupRepository";
 import PopupCard from "./PopupCard";
 import "./PopupManagement.css";
 
 const defaults = () => ({ id: crypto.randomUUID(), kind: "general", title: "", message: "", imageUrl: "", destination: "/subscription", buttonLabel: "Explore Now", active: true, startsAt: "", endsAt: "", priority: 0, companyId: "", templateId: "", templateMeta: null });
 function localDate(value) { if (!value) return ""; const date = new Date(value); return Number.isNaN(date.getTime()) ? "" : new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
 function shortError(error) {
-  if (String(error?.code).includes("permission-denied")) return "Access denied. Check your Master Admin session and popup/popup Firestore rules.";
+  if (String(error?.code).includes("permission-denied")) return "Access denied. Check your App Popups assignment and signed-in session.";
   if (String(error?.code).includes("not-found")) return "The existing R2 upload handler needs its update deployed. See POPUP_CDN_SETUP_HINDI.md.";
   return error?.message || "The action could not be completed.";
 }
 export default function PopupManagement() {
   const { session } = useAdminAuth();
-  const allowed = session?.role === "Master Admin";
+  const allowed = canManagePopups(session);
   const [data, setData] = useState(emptyPopupDocument);
   const [ready, setReady] = useState(false);
   const [editor, setEditor] = useState(null);
@@ -84,7 +84,7 @@ export default function PopupManagement() {
     setEditor(previous => ({ ...previous, templateId: id, templateMeta, title: previous.title || `${row.Subtype || String(row.SelectType).replaceAll("_", " ")} is here!` }));
   };
   const field = (name, label, props = {}) => <div className={`pa-field ${props.wide ? "pa-wide" : ""}`}><label htmlFor={`pa-${name}`}>{label}</label>{props.options ? <SearchableSelect id={`pa-${name}`} value={editor[name] || ""} disabled={busy} onChange={event => setField(name, event.target.value)}>{props.options.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</SearchableSelect> : props.multiline ? <textarea id={`pa-${name}`} rows={3} value={editor[name] || ""} maxLength={400} disabled={busy} onChange={event => setField(name, event.target.value)} /> : <input id={`pa-${name}`} type={props.type || "text"} maxLength={name === "title" ? 100 : 200} value={editor[name] ?? ""} disabled={busy} onChange={event => setField(name, name === "priority" ? Number(event.target.value) : event.target.value)} />}</div>;
-  if (!allowed) return <div className="popup-admin"><h1>Popup Management</h1><p>Master Admin access is required.</p></div>;
+  if (!allowed) return <div className="popup-admin"><h1>Popup Management</h1><p>App Popups access is required.</p></div>;
   const rows = Object.values(data.campaigns).filter(row => [row.title, row.kind, row.templateMeta?.Subtype].some(value => String(value || "").toLowerCase().includes(search.toLowerCase()))).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   return <main className="popup-admin">
     <div className="pa-heading"><div><h1>App Popups</h1><p>A new design. A special offer. A moment to connect.</p></div><div className="pa-toolbar"><button className="pa-button" disabled={busy} onClick={() => work(async () => { setData(await loadPopupSettings(session, true)); setReady(true); })}>Refresh</button><button className="pa-button" disabled={busy || !ready} onClick={() => work(publish)}>Publish Changes</button><button className="pa-button pa-button-primary" disabled={busy || !ready} onClick={() => startEdit(defaults())}>＋ New Popup</button></div></div>

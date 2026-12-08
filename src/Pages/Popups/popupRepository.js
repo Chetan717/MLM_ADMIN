@@ -7,8 +7,12 @@ export const POPUP_CDN_BASE = String(import.meta.env.VITE_TEMPLATE_CDN_BASE_URL 
 let cache = null, pending = null, companyCache = null;
 const catalogCache = new Map();
 const ref = () => doc(db, "popup", "popup");
+export function canManagePopups(session) {
+  return (session?.actorType === "owner" && session.role === "Master Admin")
+    || (session?.actorType === "subuser" && Array.isArray(session.assigntab) && session.assigntab.includes("popups"));
+}
 function checkAdmin(session) {
-  if (session?.role !== "Master Admin" || session.uid !== auth.currentUser?.uid) throw new Error("Sign in as Master Admin to manage app popups.");
+  if (!canManagePopups(session) || !session.uid || session.uid !== auth.currentUser?.uid) throw new Error("App Popups access is required.");
 }
 export async function loadPopupSettings(session, force = false) {
   checkAdmin(session);
@@ -39,9 +43,15 @@ export async function publishPopupSettings(session) {
 export async function loadPopupCompanies(session) {
   checkAdmin(session);
   if (companyCache?.uid === session.uid && Date.now() - companyCache.time < POPUP_CACHE_MS) return companyCache.items;
-  const snapshot = await getDocs(collection(db, COLLECTIONS.MLMCOMP));
+  let items;
+  if (session.actorType === "owner") {
+    const snapshot = await getDocs(collection(db, COLLECTIONS.MLMCOMP));
+    items = snapshot.docs.map(row => ({ id: row.id, name: row.data().name || row.data().companyName || row.id }));
+  } else {
+    const result = await httpsCallable(functions, "panelCreateR2AdminMediaUpload")({ operation: "listPopupCompanies" });
+    items = result.data.items;
+  }
   checkAdmin(session);
-  const items = snapshot.docs.map(row => ({ id: row.id, name: row.data().name || row.data().companyName || row.id }));
   companyCache = { uid: session.uid, time: Date.now(), items };
   return items;
 }
