@@ -1,3 +1,4 @@
+import TemplateShowcasePicker from "./TemplateShowcasePicker";
 import { useRef, useState } from "react";
 import { uploadTemplateAssetToR2 } from "../../Utils/r2Upload";
 import {
@@ -12,6 +13,7 @@ export default function NotificationImageInput({
   onBusyChange,
 }) {
   const inputRef = useRef(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState("");
@@ -24,6 +26,7 @@ export default function NotificationImageInput({
 
     if (!file || locked) return;
 
+    setPickerOpen(false);
     setBusy(true);
     setError("");
     setProgress(null);
@@ -97,6 +100,15 @@ export default function NotificationImageInput({
         <button
           type="button"
           disabled={locked}
+          aria-expanded={pickerOpen && !locked}
+          onClick={() => setPickerOpen((open) => !open)}
+          className="rounded-lg border border-violet-300 px-3 py-2 text-sm font-semibold text-violet-700 disabled:opacity-50 dark:text-violet-300"
+        >
+          {pickerOpen ? "Close template picker" : "Choose template showcase"}
+        </button>
+        <button
+          type="button"
+          disabled={locked}
           onClick={() => inputRef.current?.click()}
           className="rounded-lg bg-violet-100 px-3 py-2 text-sm font-semibold text-violet-700 disabled:opacity-50 dark:bg-violet-950/40 dark:text-violet-300"
         >
@@ -121,6 +133,14 @@ export default function NotificationImageInput({
           </button>
         )}
       </div>
+
+      {pickerOpen && !locked && (
+        <TemplateShowcasePicker onSelect={(imageUrl) => {
+          onChange(imageUrl);
+          setError("");
+          setPickerOpen(false);
+        }} />
+      )}
 
       <p className="text-xs text-gray-500">
         Uploads become JPEG, up to 1600 px and 1 MB. Pasted URLs must be
