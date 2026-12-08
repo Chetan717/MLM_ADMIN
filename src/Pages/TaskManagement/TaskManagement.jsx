@@ -1,3 +1,4 @@
+import "../../components/TaskDashboardV3.css";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -13,7 +14,7 @@ import {
   writeBatch,
 } from "../../Utils/taskApi";
 const db = null;
-import { TaskFilePicker, TaskFiles } from "../../components/TaskFiles";
+import { TaskFilePicker, TaskFiles, TaskDetails } from "../../components/TaskFiles";
 import { COLLECTIONS } from "../../collections";
 import { getAdminSession } from "../../Utils/adminSession";
 import {
@@ -171,8 +172,8 @@ function TaskFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-      <div className="w-full max-w-xl rounded-2xl bg-white dark:bg-gray-900 shadow-2xl overflow-hidden">
+    <div className="task-v3-modal fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+      <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-gray-900 shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-800">
           <div>
             <h2 className="text-lg font-bold text-gray-900 dark:text-white">{editing ? "Edit Task" : "Add Task"}</h2>
@@ -222,7 +223,7 @@ function TaskFormModal({
             Description
             <textarea rows={5} value={form.description} maxLength={2000} onChange={(event) => set("description", event.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-800 dark:text-gray-200 resize-y normal-case font-normal" />
           </label>
-          {(!task || task.canUploadFiles) && <TaskFilePicker files={files} setFiles={setFiles} existing={task?.attachmentCount || 0} />}
+          {(!task || task.canUploadFiles) && <TaskFilePicker files={files} setFiles={setFiles} disabled={saving} existing={task?.attachmentCount || 0} />}
           {error && <p className="text-xs text-red-500">{error}</p>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300">Cancel</button>
@@ -497,12 +498,13 @@ export default function TaskManagement() {
   }
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+    <div className="task-v3 task-admin-page p-4 md:p-6 max-w-7xl mx-auto space-y-5">
+      <div className="task-v3-hero task-admin-hero flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <span className="text-violet-600"><IconTasks /></span>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Task Management</h1>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Task Workspace</h1>
+            <span className="task-v3-label">Dashboard v3 · Task Management</span>
           </div>
           <p className="text-sm text-gray-400 mt-1">
             {isMasterAdmin
@@ -518,9 +520,9 @@ export default function TaskManagement() {
                 setError("");
                 setCreating(true);
               }}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700"
+              className="task-admin-primary flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700"
             >
-              <IconPlus /> Add Task
+              <IconPlus /> Create Task
             </button>
           )}
           <button type="button" onClick={() => setReloadKey((value) => value + 1)} disabled={loading} className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm font-semibold text-gray-600 dark:text-gray-300 disabled:opacity-50">
@@ -537,7 +539,7 @@ export default function TaskManagement() {
           ["Pending", tasks.filter((task) => task.status === "Pending").length, "text-amber-600"],
           ["Completed", tasks.filter((task) => task.status === "Completed").length, "text-emerald-600"],
         ].map(([label, count, style]) => (
-          <div key={label} className="rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+          <div key={label} className="task-admin-stat rounded-2xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
             <p className="text-xs text-gray-400">{label}</p>
             <p className={`text-2xl font-bold mt-1 ${style}`}>{count}</p>
           </div>
@@ -583,7 +585,7 @@ export default function TaskManagement() {
         {loading ? (
           <div className="py-20 flex justify-center"><div className="w-8 h-8 rounded-full border-3 border-violet-500 border-t-transparent animate-spin" /></div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="task-v3-list overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 dark:bg-gray-800/60 border-b border-gray-100 dark:border-gray-800">
@@ -593,22 +595,22 @@ export default function TaskManagement() {
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-gray-800">
                 {pageItems.length === 0 ? (
-                  <tr><td colSpan={8} className="px-4 py-16 text-center text-gray-400">No tasks match the selected role and filters.</td></tr>
+                  <tr><td colSpan={8} className="px-4 py-16 text-center text-gray-400"><div className="task-v3-empty"><IconTasks /><strong>No tasks found</strong><span>Create a task or adjust your filters.</span>{canCreateTask && <button type="button" onClick={() => setCreating(true)} className="task-admin-primary">+ Create Task</button>}</div></td></tr>
                 ) : pageItems.map((task) => (
                   <tr key={task.id} className={`hover:bg-gray-50/70 dark:hover:bg-gray-800/30 ${selected.has(task.id) ? "bg-violet-50/50 dark:bg-violet-500/5" : ""}`}>
-                    <td className="px-4 py-3"><input type="checkbox" checked={selected.has(task.id)} onChange={() => toggleOne(task.id)} aria-label={`Select ${task.name}`} className="accent-violet-600" /></td>
-                    <td className="px-4 py-3 min-w-[260px]">
+                    <td className="task-v3-select px-4 py-3"><input type="checkbox" checked={selected.has(task.id)} onChange={() => toggleOne(task.id)} aria-label={`Select ${task.name}`} className="accent-violet-600" /></td>
+                    <td className="task-v3-name px-4 py-3 min-w-[260px]">
                       <p className="font-semibold text-gray-800 dark:text-gray-100">{task.name || "Untitled Task"}</p>
                       <p className="text-xs text-gray-400 mt-1 line-clamp-2 max-w-md" title={task.description}>{task.description || "—"}</p><TaskFiles task={task} />
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300">{formatDate(task.taskDate)}</td>
-                    <td className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.companyName || <span className="text-gray-300">Optional</span>}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td data-label="Task date" className="px-4 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300">{formatDate(task.taskDate)}</td>
+                    <td data-label="Company" className="px-4 py-3 text-gray-600 dark:text-gray-300">{task.companyName || <span className="text-gray-300">Optional</span>}</td>
+                    <td data-label="Assigned role" className="px-4 py-3 whitespace-nowrap">
                       <span className="inline-flex px-2.5 py-1 rounded-lg border border-violet-200 dark:border-violet-500/20 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300 text-xs font-semibold">
                         {getTaskRoleLabel(task.assignedRoleKey || task.assignedRole)}
                       </span>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td data-label="Created by" className="px-4 py-3 whitespace-nowrap">
                       <p className="font-medium text-gray-700 dark:text-gray-200">
                         {task.createdByName || (task.createdByPanel === "admin" ? "Master Admin" : "Marketing Member")}
                       </p>
@@ -616,15 +618,16 @@ export default function TaskManagement() {
                         {task.createdByPanel === "admin" ? (task.createdByRole || "Master Admin") : "Marketing"}
                       </p>
                     </td>
-                    <td className="px-4 py-3">
+                    <td data-label="Status" className="px-4 py-3">
                       <SearchableSelect value={STATUSES.includes(task.status) ? task.status : "Initiated"} onChange={(event) => updateStatus(task, event.target.value)} className={`px-2.5 py-1.5 rounded-full border text-xs font-semibold outline-none ${STATUS_STYLE[task.status] || STATUS_STYLE.Initiated}`}>
                         {STATUSES.map((item) => <option key={item}>{item}</option>)}
                       </SearchableSelect>
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1">
-                        <button type="button" onClick={() => setEditing(task)} title="Edit task" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-500/10"><IconEdit /></button>
-                        <button type="button" disabled={deleting} onClick={() => deleteIds([task.id])} title="Delete task" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-40"><IconTrash /></button>
+                    <td className="task-v3-actions px-4 py-3">
+                      <div className="task-admin-row-actions flex flex-wrap items-center gap-1">
+                        <TaskDetails task={task} />
+                        <button type="button" onClick={() => setEditing(task)} title="Edit task" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-500/10"><IconEdit /> Edit</button>
+                        <button type="button" disabled={deleting} onClick={() => deleteIds([task.id])} title="Delete task" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-40"><IconTrash /> Delete</button>
                       </div>
                     </td>
                   </tr>
