@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-11-01"
 [vars]
 FIREBASE_PROJECT_ID = "mlmbooster-a4887"
-WEB_ORIGINS = "https://mlm-admin-smoky.vercel.app,https://REPLACE-MARKETING-DOMAIN"
+WEB_ORIGINS = "https://mlm-admin-smoky.vercel.app,https://akjsfjkfks-bice.vercel.app"
 [[d1_databases]]
 binding = "DB"
 database_name = "mlmlive-tasks"
