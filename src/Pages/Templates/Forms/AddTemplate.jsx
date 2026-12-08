@@ -7,6 +7,7 @@ import { db } from "../../../../Firebase";
 import {
   ArrowLeft, TriangleThunderbolt, CircleCheck, ChevronDown, Eye, Folder,
 } from "@gravity-ui/icons";
+import AchievementEntries, { achievementUploadPending, templateWithSavedAchievements } from "./AchievementEntries";
 import ImageUploadInput from "../../../Utils/Imageuploadinput";
 import { COLLECTIONS } from "../../../collections";
 import { rememberTemplateChange } from "../../../Utils/adminTemplateReads";
@@ -141,6 +142,7 @@ export default function AddTemplate() {
 
   const handleSubmit = useCallback(async (e) => {
     e.preventDefault();
+    if (achievementUploadPending(form)) { setError("Wait for the achievement designs to finish uploading."); return; }
     if (!form.MainType || !form.SelectType) { setError("Main Type and Select Type are required."); return; }
     if (!form.Showcase_url) { setError("Showcase URL is required."); return; }
     setLoading(true); setError(null);
@@ -148,11 +150,12 @@ export default function AddTemplate() {
       const cleanGraphics = form.GraphicsLink.map(({ _key, ...rest }) => ({
         ...rest, id: Number(rest.id) || 0, bannerId: rest.bannerId || "", incmNameId: Number(rest.incmNameId) || 0,
       }));
+      const fields = templateWithSavedAchievements(form);
       await setDoc(doc(db, COLLECTIONS.MLMTEMPLATE, templateId), {
-        ...form, serial: Number(form.serial) || 0, GraphicsLink: cleanGraphics,
+        ...fields, serial: Number(form.serial) || 0, GraphicsLink: cleanGraphics,
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       });
-      rememberTemplateChange(templateId, { ...form, serial: Number(form.serial) || 0, GraphicsLink: cleanGraphics,
+      rememberTemplateChange(templateId, { ...fields, serial: Number(form.serial) || 0, GraphicsLink: cleanGraphics,
         createdAt: new Date(), updatedAt: new Date() }, "added");
       setSuccess(true);
       setTimeout(() => navigate("/templates"), 1200);
@@ -256,6 +259,10 @@ export default function AddTemplate() {
           </div>
         </div>
 
+        {form.SelectType === "Achievements_B" && (
+          <AchievementEntries entries={form.achievementEntries} setForm={setForm} templateId={templateId} />
+        )}
+
         {/* Status */}
         <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5 space-y-4">
           <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Status</h2>
@@ -280,7 +287,7 @@ export default function AddTemplate() {
 
         <div className="flex items-center justify-end gap-3 pt-1">
           <button type="button" onClick={() => unsavedGuard.requestLeave("/templates")} className="px-5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">Cancel</button>
-          <button type="submit" disabled={loading || success} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
+          <button type="submit" disabled={loading || success || achievementUploadPending(form)} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
             {loading && <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
             {loading ? "Saving…" : "Save Template"}
           </button>

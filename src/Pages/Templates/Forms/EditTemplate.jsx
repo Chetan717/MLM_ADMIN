@@ -4,13 +4,14 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   collection, doc, getDoc, getDocs, deleteDoc,
-  serverTimestamp, writeBatch,
+  serverTimestamp, writeBatch, deleteField,
 } from "firebase/firestore";
 import { db, functions } from "../../../../Firebase";
 import { httpsCallable } from "firebase/functions";
 import {
   ArrowLeft, TrashBin, TriangleThunderbolt, CircleCheck, ChevronDown, Eye, Folder,
 } from "@gravity-ui/icons";
+import AchievementEntries, { achievementUploadPending, templateWithSavedAchievements } from "./AchievementEntries";
 import ImageUploadInput from "../../../Utils/Imageuploadinput";
 import { useAdminDeleteGuard } from "../../../Utils/AdminDeleteGuard";
 import { getAdminSession } from "../../../Utils/adminSession";
@@ -203,6 +204,7 @@ export default function EditTemplate() {
 
   const [form,          setForm]          = useState(null);
   const [fetchLoading,  setFetchLoading]  = useState(true);
+  const hadAchievementEntries = useRef(false);
   const originalAccess = useRef("free");
   const [saveLoading,   setSaveLoading]   = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -251,6 +253,7 @@ export default function EditTemplate() {
           ? normalizedGraphics
           : [emptyGraphicsLink()];
         if (!cancelled) {
+          hadAchievementEntries.current = d.SelectType === "Achievements_B" && Array.isArray(d.achievementEntries);
           originalAccess.current = d.templateAccess === "premium" ? "premium" : "free";
           setForm({
             templateAccess: originalAccess.current,
@@ -264,6 +267,7 @@ export default function EditTemplate() {
             serial:       d.serial       ?? "",
             Active:       d.Active       ?? false,
             Launched:     d.Launched     ?? true,
+            ...(hadAchievementEntries.current ? { achievementEntries: d.achievementEntries } : {}),
             GraphicsLink: graphicsLinks,
           });
           const rawChecks = qualitySnap.exists()
@@ -357,9 +361,12 @@ export default function EditTemplate() {
       );
       const batch = writeBatch(db);
       // An unrelated edit must preserve a bulk access change made in another tab.
-      const { templateAccess, ...otherFields } = formData;
-      const fields = templateAccess === originalAccess.current ? otherFields : formData;
+      const savedForm = templateWithSavedAchievements(formData);
+      const removeEntries = hadAchievementEntries.current && savedForm.SelectType !== "Achievements_B";
+      const { templateAccess, ...otherFields } = savedForm;
+      const fields = templateAccess === originalAccess.current ? otherFields : savedForm;
       batch.update(doc(db, "mlmtemplate", id), {
+        ...(removeEntries ? { achievementEntries: deleteField() } : {}),
         ...fields, serial: Number(formData.serial) || 0, GraphicsLink: cleanGraphics, updatedAt: serverTimestamp(),
       });
       const qualityRecord = {
@@ -389,7 +396,7 @@ export default function EditTemplate() {
       }
 
       await batch.commit();
-      rememberTemplateChange(id, { ...fields, serial: Number(formData.serial) || 0,
+      rememberTemplateChange(id, { ...(removeEntries ? { achievementEntries: undefined } : {}), ...fields, serial: Number(formData.serial) || 0,
         GraphicsLink: cleanGraphics, updatedAt: new Date() });
       rememberAdminRow(COLLECTIONS.TEMPLATEQUALITY, id, { ...qualityRecord, updatedAt: new Date() });
       if (subtypeRecord) rememberAdminRow(COLLECTIONS.TEMPLATEQUALITY, subtypeRecordId, { ...subtypeRecord, updatedAt: new Date() });
@@ -406,6 +413,7 @@ export default function EditTemplate() {
   // ── handleSubmit: intercept if issues exist ────────────────────────────────
   const handleSubmit = useCallback(async (e) => {
     e.preventDefault();
+    if (achievementUploadPending(form)) { setError("Wait for the achievement designs to finish uploading."); return; }
     if (!form?.MainType || !form?.SelectType) { setError("Main Type and Select Type are required."); return; }
 
     if (issueCount > 0) {
@@ -591,6 +599,10 @@ export default function EditTemplate() {
               </div>
             </div>
 
+            {form.SelectType === "Achievements_B" && (
+              <AchievementEntries entries={form.achievementEntries} setForm={setForm} templateId={id} />
+            )}
+
             {/* Status */}
             <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5 space-y-4">
               <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Status</h2>
@@ -622,7 +634,7 @@ export default function EditTemplate() {
 
             <div className="flex items-center justify-end gap-3 pt-1">
               <button type="button" onClick={() => unsavedGuard.requestLeave("/templates")} className="px-5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">Cancel</button>
-              <button type="submit" disabled={saveLoading || success} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
+              <button type="submit" disabled={saveLoading || success || achievementUploadPending(form)} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
                 {saveLoading && <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
                 {saveLoading ? "Saving…" : issueCount > 0 ? "Save & Update Status" : "Save Changes"}
               </button>
