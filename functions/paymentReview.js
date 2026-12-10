@@ -1,5 +1,6 @@
 "use strict";
 const D = require("./paymentDomain");
+const { purchaseReader } = require("./paymentCleanup");
 const DAY = D.DAY_MS;
 const REVERSED = new Set(["disputed", "refunded", "partially_refunded"]);
 const emptyCounts = () => ({ captures: 0, delivered: 0, pending: 0, missingCredits: 0, refundMismatch: 0, unmatched: 0, timed: 0, withinTwoMinutes: 0 });
@@ -19,6 +20,7 @@ function classify(payment, purchase, grantLedger) {
 }
 
 function paymentReview({db, getConfig, gateway, now, audit, entitlementRef, Timestamp}) {
+  const readPurchase = purchaseReader(db);
   const issueCollection = () => db.collection("_paymentReview").doc(getConfig().mode).collection("issues");
   const stateRef = () => db.collection("_paymentReview").doc(getConfig().mode);
   async function inspect(payment, client, counts) {
@@ -27,7 +29,7 @@ function paymentReview({db, getConfig, gateway, now, audit, entitlementRef, Time
     let id = mapping?.purchaseId;
     if (!id) id = (await client.fetchOrder(payment.order_id)).notes?.purchaseId;
     if (!/^p_[a-f0-9]{36}$/.test(id || "")) return; // Other businesses can use this merchant account.
-    const purchase = (await db.collection("paymentPurchases").doc(id).get()).data();
+    const purchase = (await readPurchase(id)).data();
     if (purchase && purchase.mode !== getConfig().mode) return;
     const ledger = purchase?.paymentId ? (await entitlementRef(purchase.uid, purchase.mode).get()).data() : null;
     const kind = classify(payment, purchase, ledger);

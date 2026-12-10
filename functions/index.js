@@ -3363,3 +3363,23 @@ exports.panelCreateR2AdminMediaUpload = onCall(
 // V17 membership browser handoff
 Object.assign(exports, require("./membershipHandoff"));
 
+const marketingActions = new Map([
+  ["panelListMarketingHierarchy", exports.panelListMarketingHierarchy.run],
+  ["panelUpsertMarketingMember", exports.panelUpsertMarketingMember.run],
+  ["panelUpsertMarketingCoupon", exports.panelUpsertMarketingCoupon.run],
+  ["panelDeleteMarketingMember", exports.panelDeleteMarketingMember.run],
+  ["panelDeleteMarketingCoupon", exports.panelDeleteMarketingCoupon.run],
+]);
+
+exports.panelMarketingManagement = onCall({ region: REGION, cors: true, minInstances: 0, maxInstances: 4, concurrency: 10 }, async request => {
+  if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Sign in first.");
+  const { action, payload } = request.data || {};
+  const handler = marketingActions.get(action);
+  if (!handler || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new HttpsError("invalid-argument", "Invalid marketing action or payload.");
+  }
+  // Dispatch once. Each original handler checks the caller's live session and role.
+  require("firebase-functions/logger").info("admin_marketing_action", { action });
+  return handler({ ...request, data: payload });
+});
+

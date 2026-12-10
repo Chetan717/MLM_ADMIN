@@ -1,3 +1,4 @@
+import { marketingAction } from "../../Utils/marketingManagement";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { httpsCallable } from "firebase/functions";
@@ -74,7 +75,7 @@ function MemberForm({ member, members, onSaved, onCancel }) {
     if (Object.keys(nextErrors).length) { setErrors(nextErrors); return; }
     setSaving(true);
     try {
-      await httpsCallable(functions, "panelUpsertMarketingMember")({
+      await marketingAction("panelUpsertMarketingMember", {
         memberId: member?.id || "",
         ...form,
         loginEmail: form.loginEmail.trim().toLowerCase(),
@@ -129,7 +130,7 @@ export default function MarketingTeam() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await httpsCallable(functions, "panelListMarketingHierarchy")({});
+      const result = await marketingAction("panelListMarketingHierarchy", {});
       setMembers(result.data.members || []);
     } catch (error) {
       setStatus({ type: "error", text: messageOf(error) });
@@ -182,7 +183,7 @@ export default function MarketingTeam() {
     if (!window.confirm(`Delete ${member.name}? Members with a team or sales history cannot be deleted.`)) return;
     requestDelete(async () => {
       try {
-        await httpsCallable(functions, "panelDeleteMarketingMember")({ memberId: member.id });
+        await marketingAction("panelDeleteMarketingMember", { memberId: member.id });
         setStatus({ type: "ok", text: "Member deleted." });
         await load();
       } catch (error) { setStatus({ type: "error", text: messageOf(error) }); }

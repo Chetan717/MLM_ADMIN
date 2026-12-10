@@ -1,3 +1,4 @@
+import PaymentCleanup from "./PaymentCleanup";
 import PaymentReview, { RepairCredits } from "./PaymentReview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
@@ -193,6 +194,11 @@ export default function Payments() {
         apply to the list; totals cover the entire app. Gateway fees and
         settlement amounts are available in Razorpay.
       </p>
+      {master && session?.actorType === "owner" && <PaymentCleanup onCleared={() => {
+        setSelected(null);
+        adminReadCache.invalidatePrefix(auth.currentUser?.uid, "payment-page:");
+        return load(null, true);
+      }} />}
       <PaymentReview review={data.review} master={master} onRefresh={()=>load(null,true)} onReconcile={check}/>
       {error && (
         <p

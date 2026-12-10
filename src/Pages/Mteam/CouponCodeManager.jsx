@@ -1,7 +1,6 @@
+import { marketingAction } from "../../Utils/marketingManagement";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { httpsCallable } from "firebase/functions";
-import { functions } from "../../../Firebase";
 import { useAdminDeleteGuard } from "../../Utils/AdminDeleteGuard";
 
 const EMPTY = { code: "", referCode: "", assignedMteamId: "", userDiscount: "0", marketingPercentage: "10", active: true };
@@ -35,7 +34,7 @@ function CouponForm({ coupon, members, onSaved, onCancel }) {
     if (Object.keys(next).length) { setErrors(next); return; }
     setSaving(true);
     try {
-      await httpsCallable(functions, "panelUpsertMarketingCoupon")({
+      await marketingAction("panelUpsertMarketingCoupon", {
         couponId: coupon?.id || "",
         code: form.code.toUpperCase(),
         referCode: form.referCode.toUpperCase(),
@@ -75,7 +74,7 @@ export default function CouponCodeManager() {
   const { requestDelete, DeleteAuthModal, BlockedToast } = useAdminDeleteGuard();
   const load = useCallback(async () => {
     setLoading(true);
-    try { const result = await httpsCallable(functions, "panelListMarketingHierarchy")({}); setMembers(result.data.members || []); setCoupons(result.data.coupons || []); }
+    try { const result = await marketingAction("panelListMarketingHierarchy", {}); setMembers(result.data.members || []); setCoupons(result.data.coupons || []); }
     catch (error) { setStatus({ type: "error", text: messageOf(error) }); } finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -84,7 +83,7 @@ export default function CouponCodeManager() {
   const remove = coupon => {
     if (!window.confirm(`Delete ${coupon.code}? Coupons with sales history must be deactivated instead.`)) return;
     requestDelete(async () => {
-      try { await httpsCallable(functions, "panelDeleteMarketingCoupon")({ couponId: coupon.id }); setStatus({ type: "ok", text: "Coupon deleted." }); await load(); }
+      try { await marketingAction("panelDeleteMarketingCoupon", { couponId: coupon.id }); setStatus({ type: "ok", text: "Coupon deleted." }); await load(); }
       catch (error) { setStatus({ type: "error", text: messageOf(error) }); }
     });
   };

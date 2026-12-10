@@ -2,7 +2,7 @@
 const D = require("./paymentDomain");
 const { createRazorpayGateway } = require("./razorpayGateway");
 const credentials = require("./paymentCredentials");
-const RECOVERY_WINDOW = 4 * D.DAY_MS;
+const { purchaseReader, updatePurchase, recoveryWindowMs: RECOVERY_WINDOW } = require("./paymentCleanup");
 const PURCHASES = "paymentPurchases";
 const ENTITLEMENTS = "paymentEntitlements";
 const ORDER_LIFE_MS = 30 * 60000;
@@ -12,6 +12,7 @@ const LIMITS = {
   create: [8, 20],
   verify: [60, 200],
   status: [40, 200],
+  savedStatus: [120, 600],
   history: [30, 100],
   entitlement: [120, 300],
   receipt: [30, 100],
@@ -27,6 +28,7 @@ function createPaymentService({
   audit = () => {},
 }) {
   const ref = (collection, key) => db.collection(collection).doc(key);
+  const readPurchase = purchaseReader(db);
   const entitlementRef = (uid, mode = getConfig().mode) =>
     ref(ENTITLEMENTS, D.hash(`${mode}:${uid}:app:mlmlive`));
   const legacyEntitlementRef = (uid, companyId, mode) =>
@@ -278,7 +280,7 @@ function createPaymentService({
       ref("_paymentCheckoutLocks", D.hash(`${getConfig().mode}:${owner.uid}:app:mlmlive`)).get()]);
     let pendingCheckout = null, latestCheckout = null;
     if (lock.data()?.purchaseId) {
-      const pending = snapshotData(await ref(PURCHASES, lock.data().purchaseId).get());
+      const pending = snapshotData(await readPurchase(lock.data().purchaseId));
       if (pending?.uid === owner.uid && pending.mode === getConfig().mode) {
         latestCheckout = checkout(pending);
         if (["created", "pending", "creating", "creation_unknown"].includes(pending.status)) pendingCheckout = latestCheckout;
@@ -365,7 +367,7 @@ function createPaymentService({
           tx.get(purchaseRef),
           tx.get(lockRef),
         ]);
-        const same = snapshotData(existing);
+        const same = snapshotData(await readPurchase(purchaseId, tx, existing));
         if (same) {
           if (
             same.uid !== owner.uid ||
@@ -517,7 +519,8 @@ function createPaymentService({
         tx.get(purchaseRef),
         tx.get(mapRef),
       ]);
-      const purchase = snapshotData(purchaseSnap);
+      const stored = await readPurchase(purchaseId, tx, purchaseSnap);
+      const purchase = snapshotData(stored);
       if (
         !purchase || !credentials.permittedKey(getConfig(), purchase) ||
         purchase.price.totalPaise !== order.amount ||
@@ -531,17 +534,18 @@ function createPaymentService({
         D.fail("permission-denied", "Provider order binding failed.");
       tx.set(mapRef, { purchaseId, uid: purchase.uid });
       if (!purchase.orderId)
-        tx.update(purchaseRef, {
+        updatePurchase(tx, purchaseRef, stored, {
           orderId: order.id,
           status: "created",
           updatedAtMs: now(),
+          ...(!purchaseSnap.exists ? { nextReconcileAtMs: now() + 60000 } : {}),
         });
       return { ...purchase, orderId: order.id };
     });
   }
   async function owned(owner, purchaseId) {
     const purchase = snapshotData(
-      await ref(PURCHASES, D.id(purchaseId, "purchase ID")).get(),
+      await readPurchase(D.id(purchaseId, "purchase ID")),
     );
     if (!purchase || purchase.uid !== owner.uid || purchase.mode !== getConfig().mode)
       D.fail("not-found", "Purchase was not found.");
@@ -581,7 +585,8 @@ function createPaymentService({
     const purchaseRef = ref(PURCHASES, purchaseId),
       time = now();
     return db.runTransaction(async (tx) => {
-      const purchase = snapshotData(await tx.get(purchaseRef));
+      const stored = await readPurchase(purchaseId, tx);
+      const purchase = snapshotData(stored);
       if (!purchase) D.fail("not-found", "Purchase was not found.");
       if (!credentials.permittedKey(getConfig(), purchase))
         D.fail(
@@ -675,7 +680,7 @@ function createPaymentService({
         uid: purchase.uid,
         orderId: purchase.orderId,
       });
-      tx.update(purchaseRef, {
+      updatePurchase(tx, purchaseRef, stored, {
         status,
         paymentConfirmationRequired: false,
         paymentId: payment.id,
@@ -800,10 +805,11 @@ function createPaymentService({
     // or lagging order-payments list can now be recovered by exact payment ID.
     await db.runTransaction(async tx => {
       const purchaseRef = ref(PURCHASES, purchase.id);
-      const current = snapshotData(await tx.get(purchaseRef));
+      const stored = await readPurchase(purchase.id, tx);
+      const current = snapshotData(stored);
       if (!current || current.uid !== owner.uid || current.mode !== purchase.mode || current.orderId !== purchase.orderId)
         D.fail("permission-denied", "Purchase changed during verification.");
-      if (!current.paymentId) tx.update(purchaseRef, {
+      if (!current.paymentId) updatePurchase(tx, purchaseRef, stored, {
         confirmationPaymentId: request.data.razorpay_payment_id,
         status: "pending", paymentConfirmationRequired: true, updatedAtMs: now(),
         nextReconcileAtMs: now() + 60 * 1000,
@@ -949,7 +955,8 @@ function createPaymentService({
     if (close || waiting) {
       return db.runTransaction(async tx => {
         const purchaseRef = ref(PURCHASES, purchase.id);
-        const current = snapshotData(await tx.get(purchaseRef));
+        const stored = await readPurchase(purchase.id, tx);
+        const current = snapshotData(stored);
         if (!current) D.fail("not-found", "Purchase was not found.");
         // A webhook can settle during the provider reads. Never overwrite it.
         if (current.paymentId) return checkout(current);
@@ -961,7 +968,7 @@ function createPaymentService({
           const update = { status: "pending", paymentConfirmationRequired: true, updatedAtMs: now(),
             ...(expired ? { expiresAtMs: now() + ORDER_LIFE_MS } : {}),
             ...(current.checkoutClosedAtMs ? { nextReconcileAtMs: now() + 15 * 60000 } : {}) };
-          tx.update(purchaseRef, update);
+          updatePurchase(tx, purchaseRef, stored, update);
           return retryView({ ...current, ...update });
         }
         if (current.checkoutClosedAtMs && ["failed", "expired"].includes(current.status)) return checkout(current);
@@ -969,11 +976,25 @@ function createPaymentService({
           checkoutClosedAtMs: now(), paymentConfirmationRequired: false, updatedAtMs: now(),
           // Keep closed orders in the late-capture recovery queue.
           nextReconcileAtMs: now() + 60 * 60000 };
-        tx.update(purchaseRef, update);
+        updatePurchase(tx, purchaseRef, stored, update);
         return checkout({ ...current, ...update });
       });
     }
     return retryView(purchase);
+  }
+  // Passive observation has its own quota so screen polling cannot exhaust explicit recovery.
+  async function savedStatus(request) {
+    const data = D.input(request.data, ["purchaseId", "requestId"]);
+    if (Object.keys(data).length !== 1) D.fail("invalid-argument", "Provide one purchase reference.");
+    const reference = D.id(data.purchaseId ?? data.requestId, "purchase reference");
+    const owner = await rate(request, "savedStatus");
+    const id = data.purchaseId !== undefined ? reference :
+      `p_${D.hash(`${getConfig().mode}:${owner.uid}:${reference}`).slice(0, 36)}`;
+    const purchase = await owned(owner, id);
+    // Permission to show a retry-check button is never permission to open Checkout.
+    return { ...checkout(purchase), canCheckRetry: Boolean(purchase.orderId &&
+      ["created", "pending"].includes(purchase.status) && !purchase.paymentConfirmationRequired &&
+      !purchase.confirmationPaymentId && !purchase.checkoutClosedAtMs) };
   }
   async function status(request) {
     D.input(request.data, ["purchaseId", "requestId", "closeUnpaid"]);
@@ -1091,7 +1112,7 @@ function createPaymentService({
     if (request.data?.reconcilePending === true) {
       const lock = snapshotData(await ref("_paymentCheckoutLocks", D.hash(`${getConfig().mode}:${owner.uid}:app:mlmlive`)).get());
       if (lock?.purchaseId) {
-        const purchase = snapshotData(await ref(PURCHASES, lock.purchaseId).get());
+        const purchase = snapshotData(await readPurchase(lock.purchaseId));
         if (purchase?.uid === owner.uid && purchase.mode === getConfig().mode && ["created", "pending", "creating", "creation_unknown", "expired", "failed"].includes(purchase.status)) {
           try { await reconcile(purchase, { closeUnpaid: false }); }
           catch (e) { audit("payment_membership_refresh_reconcile_failed", { purchaseId: purchase.id, code: e.code || "internal" }); }
@@ -1294,7 +1315,7 @@ function createPaymentService({
     const purchaseId = order.notes?.purchaseId;
     if (!purchaseId || !/^p_[a-f0-9]{36}$/.test(purchaseId))
       return { ignored: true };
-    if (!(await ref(PURCHASES, purchaseId).get()).exists)
+    if (!(await readPurchase(purchaseId)).exists)
       return { ignored: true };
     const purchase = await attachOrder(purchaseId, order); // Recovers a crash after provider order creation.
     if (payload.event === "payment.failed") {
@@ -1302,7 +1323,7 @@ function createPaymentService({
       await db.runTransaction(async (tx) => {
         const [seen, current, failed] = await Promise.all([
           tx.get(eventRef),
-          tx.get(ref(PURCHASES, purchaseId)),
+          readPurchase(purchaseId, tx),
           tx.get(failedRef),
         ]);
         if (seen.exists) return;
@@ -1465,9 +1486,9 @@ function createPaymentService({
   async function adminReconcile(data) {
     D.input(data, ["purchaseId", "orderId"]);
     let purchase = snapshotData(
-      await ref(PURCHASES, D.id(data.purchaseId)).get(),
+      await readPurchase(D.id(data.purchaseId)),
     );
-    if (!purchase) D.fail("not-found", "Purchase was not found.");
+    if (!purchase || purchase.mode !== getConfig().mode) D.fail("not-found", "Purchase was not found.");
     if (!purchase.orderId && data.orderId)
       purchase = await attachOrder(
         purchase.id,
@@ -1577,6 +1598,7 @@ function createPaymentService({
     quote,
     create,
     verify,
+    savedStatus,
     status,
     history,
     legacyHistory,

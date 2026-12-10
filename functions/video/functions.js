@@ -66,7 +66,7 @@ module.exports = function videoFunctions({
   mode,
   requireMasterAdmin,
   createStorage = storage,
-  emailSender, emailPassword,
+  emailSender, emailPassword, customerReadOrigins,
 }) {
   const modeId = () => modeKey(mode.value());
   const root = (m = modeId()) => db.collection("videoService").doc(m);
@@ -949,6 +949,19 @@ module.exports = function videoFunctions({
     });
   }
   return {
+    customerServiceRead: call(async (q, a, data) => {
+      V.check(a.role === "customer", "Customer access required.", "permission-denied");
+      const { action, ...params } = data;
+      if (action === "savedPaymentStatus") return service.savedStatus({ ...q, data: params });
+      if (action !== "videoHome") throw new HttpsError("invalid-argument", "Unknown read action.");
+      D.input(params, ["status"]);
+      if (params.status !== undefined && !V.statuses.includes(params.status)) {
+        throw new HttpsError("invalid-argument", "Invalid video status.");
+      }
+      const filter = params.status ? { filter: "status", value: params.status } : {};
+      const [info, firstPage] = await Promise.all([dashboard(q, a, {}), list(a, filter)]);
+      return { info, firstPage };
+    }, { cors: customerReadOrigins, memory: "256MiB", concurrency: 20, timeoutSeconds: 60 }),
     videoEditing: call(async (q, a, d) => {
       switch (d.action) {
         case "configure":

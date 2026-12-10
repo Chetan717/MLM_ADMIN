@@ -70,6 +70,7 @@ module.exports = function paymentFunctions({
     }),
     audit,
   });
+  const cleanup = require("./paymentCleanup").paymentCleanup(db);
   const base = {
     region: "asia-south1",
     cors: origins,
@@ -275,7 +276,7 @@ module.exports = function paymentFunctions({
         return { count: userIds.length };
       }),
     ),
-    ...require("./video/functions")({ db, service, mode, requireMasterAdmin, emailSender, emailPassword }),
+    ...require("./video/functions")({ db, service, mode, requireMasterAdmin, emailSender, emailPassword, customerReadOrigins: origins }),
     paymentCatalog: onCall(
       base,
       wrap("payment_catalog_denied", service.catalog),
@@ -313,6 +314,10 @@ module.exports = function paymentFunctions({
     panelPaymentOverview: onCall(
       base,
       wrap("payment_admin_read_denied", async (request) => {
+        if (request.data?.action === "preview" || request.data?.action === "clear") {
+          await requireMasterAdmin(request);
+          return cleanup(request.data, request.auth.uid);
+        }
         await requireAssignedAdminTab(
           request,
           "userdashboard",
