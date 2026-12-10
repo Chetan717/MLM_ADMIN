@@ -70,6 +70,7 @@ module.exports = function paymentFunctions({
     }),
     audit,
   });
+  const resetCustomer = require("./customerPurchaseReset").customerPurchaseReset(db);
   const cleanup = require("./paymentCleanup").paymentCleanup(db);
   const base = {
     region: "asia-south1",
@@ -314,6 +315,10 @@ module.exports = function paymentFunctions({
     panelPaymentOverview: onCall(
       base,
       wrap("payment_admin_read_denied", async (request) => {
+        if (["previewCustomerReset", "deleteCustomerPurchases"].includes(request.data?.action)) {
+          await requireMasterAdmin(request);
+          return resetCustomer(request.data, request.auth.uid);
+        }
         if (request.data?.action === "preview" || request.data?.action === "clear") {
           await requireMasterAdmin(request);
           return cleanup(request.data, request.auth.uid);

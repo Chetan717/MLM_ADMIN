@@ -1,6 +1,7 @@
 "use strict";
 const D = require("./paymentDomain");
 const { purchaseReader } = require("./paymentCleanup");
+const { erasedRef } = require("./customerPurchaseReset");
 const DAY = D.DAY_MS;
 const REVERSED = new Set(["disputed", "refunded", "partially_refunded"]);
 const emptyCounts = () => ({ captures: 0, delivered: 0, pending: 0, missingCredits: 0, refundMismatch: 0, unmatched: 0, timed: 0, withinTwoMinutes: 0 });
@@ -31,6 +32,10 @@ function paymentReview({db, getConfig, gateway, now, audit, entitlementRef, Time
     if (!/^p_[a-f0-9]{36}$/.test(id || "")) return; // Other businesses can use this merchant account.
     const purchase = (await readPurchase(id)).data();
     if (purchase && purchase.mode !== getConfig().mode) return;
+    if (!purchase) {
+      const erased = (await erasedRef(db,id).get()).data();
+      if (erased?.mode === getConfig().mode && erased.paymentHash === D.hash(payment.id + ":" + (payment.amount_refunded || 0))) return;
+    }
     const ledger = purchase?.paymentId ? (await entitlementRef(purchase.uid, purchase.mode).get()).data() : null;
     const kind = classify(payment, purchase, ledger);
     const issue = issueCollection().doc(D.id(payment.id));

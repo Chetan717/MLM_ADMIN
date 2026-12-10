@@ -3,6 +3,7 @@ const D = require("./paymentDomain");
 const { createRazorpayGateway } = require("./razorpayGateway");
 const credentials = require("./paymentCredentials");
 const { purchaseReader, updatePurchase, recoveryWindowMs: RECOVERY_WINDOW } = require("./paymentCleanup");
+const { erasedRef } = require("./customerPurchaseReset");
 const PURCHASES = "paymentPurchases";
 const ENTITLEMENTS = "paymentEntitlements";
 const ORDER_LIFE_MS = 30 * 60000;
@@ -83,41 +84,49 @@ function createPaymentService({
   }
   const review = require("./paymentReview").paymentReview({ db, getConfig, gateway, now, audit, entitlementRef, Timestamp });
   async function rate(request, action) {
-    const owner = actor(request),
-      time = now();
-    const bucketRef = ref(
-      "_paymentLimits",
-      D.hash(`${getConfig().mode}:${owner.uid}:${action}`),
-    );
-    const ip = String(request.rawRequest?.ip || "unknown");
-    const ipRef = ref(
-      "_paymentLimits",
-      D.hash(`${getConfig().mode}:ip:${ip}:${action}`),
-    );
+    const owner = actor(request);
+    const time = now();
+    const mode = getConfig().mode;
+    // Keep the original per-account document, including existing failure holds.
+    const buckets = [{
+      ref: ref("_paymentLimits", D.hash(`${mode}:${owner.uid}:${action}`)),
+      limits: LIMITS[action],
+    }];
+    const ip = request.rawRequest?.ip;
+    if (action === "create" && ip) {
+      // A venue may have hundreds of verified customers behind one public IP.
+      // Spread its ceiling and write contention across 32 server-selected buckets.
+      const shard = parseInt(D.hash(owner.uid).slice(0, 2), 16) % 32;
+      buckets.push({
+        ref: ref("_paymentLimits", D.hash(`${mode}:network:${ip}:create:${shard}`)),
+        limits: [64, 256],
+      });
+    }
+    const hourMs = 3600000;
+    const hourKey = Math.floor(time / hourMs);
+    const dayKey = Math.floor(time / D.DAY_MS);
     await db.runTransaction(async (tx) => {
-      const refs = action === "create" ? [bucketRef, ipRef] : [bucketRef];
-      const snapshots = await Promise.all(refs.map((r) => tx.get(r)));
+      const snapshots = await Promise.all(buckets.map(bucket => tx.get(bucket.ref)));
+      let retryAtMs = 0;
       const rows = snapshots.map((snapshot, index) => {
         const old = snapshotData(snapshot) || {};
-        const hourKey = Math.floor(time / 3600000),
-          dayKey = Math.floor(time / D.DAY_MS);
         const hour = old.hourKey === hourKey ? old.hour || 0 : 0;
         const day = old.dayKey === dayKey ? old.day || 0 : 0;
-        const limits = index ? [40, 100] : LIMITS[action];
-        if (hour >= limits[0] || day >= limits[1] || old.blockedUntilMs > time)
-          D.fail(
-            "resource-exhausted",
-            "Too many payment attempts. Please try later.",
-          );
+        const [hourLimit, dayLimit] = buckets[index].limits;
+        if (hour >= hourLimit) retryAtMs = Math.max(retryAtMs, (hourKey + 1) * hourMs);
+        if (day >= dayLimit) retryAtMs = Math.max(retryAtMs, (dayKey + 1) * D.DAY_MS);
+        if (old.blockedUntilMs > time) retryAtMs = Math.max(retryAtMs, old.blockedUntilMs);
         return {
-          hourKey,
-          dayKey,
-          hour: hour + 1,
-          day: day + 1,
+          hourKey, dayKey, hour: hour + 1, day: day + 1,
           expiresAt: Timestamp.fromMillis(time + 3 * D.DAY_MS),
         };
       });
-      rows.forEach((row, index) => tx.set(refs[index], row, { merge: true }));
+      if (retryAtMs > time) {
+        const error = new D.PaymentError("resource-exhausted", "Too many requests. Please try again later.");
+        error.details = { retryAtMs, retryAfterSeconds: Math.ceil((retryAtMs - time) / 1000) };
+        throw error;
+      }
+      rows.forEach((row, index) => tx.set(buckets[index].ref, row, { merge: true }));
     });
     return owner;
   }
@@ -379,6 +388,8 @@ function createPaymentService({
             );
           return { purchase: same, isNew: false };
         }
+        if ((await tx.get(erasedRef(db, purchaseId))).exists)
+          D.fail("failed-precondition", "This checkout was deleted. Start a new checkout.");
         let previousId = lock.data()?.purchaseId;
         if (!lock.exists) {
           const older = await tx.get(db.collection(PURCHASES).where("mode", "==", getConfig().mode)
@@ -692,7 +703,8 @@ function createPaymentService({
         startsAtMs: grant.startsAtMs,
         subscriptionExpiresAtMs: grant.expiresAtMs,
         serviceGrants,
-        nextReconcileAtMs: time + D.DAY_MS,
+        // Refunds/late captures use signed events and the independent capture/refund sweep.
+        nextReconcileAtMs: null,
         ...(purchase.checkoutClosedAtMs ? { lateCaptureAfterClose: true, needsReview: true } : {}),
       });
       const marketingPaise = purchase.commissions.reduce(
@@ -854,7 +866,7 @@ function createPaymentService({
       if (current.firstMissingOrderAtMs && time - current.firstMissingOrderAtMs >= 5 * 60000 &&
           time - current.createdAtMs >= 15 * 60000) {
         const update = { status: "failed", checkoutClosedAtMs: time, lastError: "no_provider_order_found",
-          needsReview: false, updatedAtMs: time, nextReconcileAtMs: time + 3600000 };
+          needsReview: false, updatedAtMs: time, nextReconcileAtMs: null };
         tx.update(target, update);
         auditRow(tx, current, "uncreated_checkout_auto_closed");
         return checkout({ ...current, ...update });
@@ -974,8 +986,8 @@ function createPaymentService({
         if (current.checkoutClosedAtMs && ["failed", "expired"].includes(current.status)) return checkout(current);
         const update = { status: closeUnpaid && list.items.length ? "failed" : "expired",
           checkoutClosedAtMs: now(), paymentConfirmationRequired: false, updatedAtMs: now(),
-          // Keep closed orders in the late-capture recovery queue.
-          nextReconcileAtMs: now() + 60 * 60000 };
+          // Keep the order binding for a late capture; the webhook/sweep can still settle it.
+          nextReconcileAtMs: null };
         updatePurchase(tx, purchaseRef, stored, update);
         return checkout({ ...current, ...update });
       });
@@ -1041,6 +1053,7 @@ function createPaymentService({
     const items = rows.docs.slice(0, 20).map((s) => s.data());
     return {
       mode: getConfig().mode,
+      serverTimeMs: now(),
       items: items.map((p) => ({
         ...checkout(p),
         createdAtMs: p.createdAtMs,
@@ -1119,7 +1132,7 @@ function createPaymentService({
         }
       }
     }
-    return { entitlement: await readAppEntitlement(owner) };
+    return { entitlement: await readAppEntitlement(owner), serverTimeMs: now() };
   }
   async function receipt(request) {
     D.input(request.data, ["purchaseId"]);
@@ -1546,52 +1559,94 @@ function createPaymentService({
     return { purchaseId: purchase.id, status: "failed" };
   }
   async function scheduledReconcile() {
-    // Bounded queue; no scan of users/subscriptions, no per-client polling loop.
+    const cutoff = now();
+    const openStatuses = ["creating", "created", "creation_unknown"];
+    const unresolved = new Set([...openStatuses, "pending"]);
     const due = db.collection(PURCHASES).where("mode", "==", getConfig().mode)
-      .where("nextReconcileAtMs", "<=", now()).orderBy("nextReconcileAtMs");
-    const pending = await due.where("status", "in", ["creating", "created", "creation_unknown", "pending", "expired", "failed"]).limit(20).get();
-    const paid = await due.where("status", "in", ["paid", "refunded", "partially_refunded", "disputed"]).limit(25 - pending.size).get();
-    const queue = [...pending.docs, ...paid.docs];
+      .where("nextReconcileAtMs", "<=", cutoff).orderBy("nextReconcileAtMs");
+    // Older releases scheduled closed, unpaid purchases repeatedly. Retire
+    // only numeric legacy schedule markers, after their late-capture window.
+    // New closes with null and all settled orders are outside this migration.
+    async function retireLegacyClosed(snap) {
+      const purchase = snap.data();
+      const windowEnd = Math.max(purchase.createdAtMs || 0, purchase.checkoutClosedAtMs || 0) + RECOVERY_WINDOW;
+      let result, failure;
+      if (cutoff >= windowEnd) {
+        try {
+          result = await reconcile(purchase);
+        } catch (error) {
+          failure = error;
+          audit("payment_reconcile_failed", { purchaseId: purchase.id, code: error.code || "internal" });
+        }
+      }
+      await db.runTransaction(async tx => {
+        const latest = (await tx.get(snap.ref)).data();
+        if (!latest || latest.paymentId || !["failed", "expired"].includes(latest.status) ||
+            latest.nextReconcileAtMs !== purchase.nextReconcileAtMs ||
+            latest.confirmationPaymentId !== purchase.confirmationPaymentId) return;
+        if (cutoff < windowEnd) {
+          tx.update(snap.ref, { nextReconcileAtMs: windowEnd });
+        } else if (failure) {
+          tx.update(snap.ref, { nextReconcileAtMs: now() + 6 * 3600000,
+            reconcileFailures: Number(latest.reconcileFailures || 0) + 1 });
+        } else if (["failed", "expired"].includes(result?.status)) {
+          // Admin cleanup still enforces all independent payment/review hints.
+          tx.update(snap.ref, { nextReconcileAtMs: FieldValue.delete(), reconcileFailures: 0 });
+        } else {
+          tx.update(snap.ref, { nextReconcileAtMs: now() + 6 * 3600000, needsReview: true });
+        }
+      });
+    }
+    // A signed callback or observed bank activity moves the purchase to pending.
+    // Give it first service while reserving slots for older, unsubmitted orders.
     async function processNext(snap) {
       const purchase = snap.data();
+      let failure = null;
       try {
         await reconcile(purchase);
-        await db.runTransaction(async tx => {
-        const latest = (await tx.get(snap.ref)).data();
-        if (!latest) return;
-        const attempts = (latest.reconcileCount || 0) + 1;
-        const activeMonitoring = latest.subscriptionExpiresAtMs > now();
-        const closed = ["expired", "failed"].includes(latest.status);
-        const next = latest.paymentId
-          ? (activeMonitoring ? now() + D.DAY_MS : null)
-          : now() - latest.createdAtMs < RECOVERY_WINDOW
-            ? now() + (closed ? 180 : 15) * 60000
-            : null;
-        tx.update(snap.ref, {
-          reconcileCount: attempts,
-          nextReconcileAtMs: next ?? FieldValue.delete(),
-          reconcileFailures: 0,
-          needsReview: Boolean(latest.disputeReviewRequired || latest.lateCaptureAfterClose || (!latest.orderId && !closed) || (!latest.paymentId && !next && !["expired", "failed"].includes(latest.status))),
-        });
-        });
       } catch (error) {
-        audit("payment_reconcile_failed", {
-          purchaseId: purchase.id,
-          code: error.code || "internal",
-        });
-        const failures = Number(purchase.reconcileFailures || 0) + 1;
-        await snap.ref.update({
-          reconcileFailures: failures,
-          nextReconcileAtMs: now() + Math.min(6, failures) * 3600000,
-          needsReview: true,
-        });
+        failure = error;
+        audit("payment_reconcile_failed", { purchaseId: purchase.id, code: error.code || "internal" });
       }
+      await db.runTransaction(async tx => {
+        const latest = (await tx.get(snap.ref)).data();
+        if (!latest || latest.paymentId || !unresolved.has(latest.status)) return;
+        // A newer signed callback owns its own due time.
+        if (latest.confirmationPaymentId !== purchase.confirmationPaymentId) return;
+        const failures = failure ? Number(latest.reconcileFailures || 0) + 1 : 0;
+        const expiredWindow = now() - latest.createdAtMs >= RECOVERY_WINDOW;
+        const delay = failures ? Math.min(360, 15 * (2 ** Math.min(failures - 1, 5))) : 15;
+        tx.update(snap.ref, {
+          reconcileCount: (latest.reconcileCount || 0) + 1,
+          nextReconcileAtMs: expiredWindow ? FieldValue.delete() : now() + delay * 60000,
+          reconcileFailures: failures,
+          needsReview: Boolean(failure || expiredWindow || !latest.orderId || latest.disputeReviewRequired || latest.lateCaptureAfterClose),
+        });
+      });
     }
-    await Promise.all(
-      Array.from({ length: Math.min(4, queue.length) }, async () => {
-        while (queue.length) await processNext(queue.shift());
-      }),
-    );
+    // With a backlog, drain additional due work in the same invocation. A quiet
+    // run performs only the bounded indexed lookups. Leave a timeout margin
+    // for in-flight provider/Firestore requests (function timeout: 540s).
+    const deadline = cutoff + 360000;
+    for (let batch = 0; batch < 4 && now() < deadline; batch++) {
+      const submitted = await due.where("status", "==", "pending").limit(20).get();
+      const openLimit = 25 - submitted.size;
+      const open = await due.where("status", "in", openStatuses).limit(openLimit).get();
+      const queue = [...submitted.docs, ...open.docs];
+      const oldest = submitted.docs[0]?.data().nextReconcileAtMs;
+      if (batch === 0 && Number.isFinite(oldest) && cutoff - oldest >= 15 * 60000) {
+        audit("payment_recovery_overdue", { mode: getConfig().mode, oldestOverdueMs: cutoff - oldest, selected: submitted.size });
+      }
+      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+        while (queue.length && now() < deadline) await processNext(queue.shift());
+      }));
+      if (submitted.size < 20 && open.size < openLimit) break;
+    }
+    if (now() < deadline) {
+      const legacy = await due.where("nextReconcileAtMs", ">", 0)
+        .where("status", "in", ["failed", "expired"]).limit(2).get();
+      await Promise.all(legacy.docs.map(retireLegacyClosed));
+    }
   }
   return {
     catalog,
