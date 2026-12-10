@@ -26,7 +26,7 @@ exports.membershipHandoff = onCall({region:'asia-south1',cors:['https://app.mlml
       if(!rate) throw new HttpsError('resource-exhausted','Please wait before opening another link.');
       tx.set(ref,{...rate,uid,tokenHash:H.hash(token),sourceAuthTime:t,expiresAtMs:Math.min(now+H.TTL_MS,t*1000+7*86400000),cleanupAt:Timestamp.fromMillis(now+86400000)});
     });
-    return {token};
+    return {token,uid};
   }
   if(data.action==='redeem') {
     const token=data.token;
@@ -37,19 +37,16 @@ exports.membershipHandoff = onCall({region:'asia-south1',cors:['https://app.mlml
       if(snap.empty) throw invalid();
       const doc=snap.docs[0], value=doc.data();
       if(!H.validRecord(value,digest,Date.now()) || value.uid!==doc.id || !H.eligibleAccount(value.uid)) throw invalid();
-      if(request.auth?.uid && request.auth.uid!==value.uid) throw new HttpsError('failed-precondition','A different account is signed in on this browser. Sign out first and open a new link.');
       // Consume atomically but keep the short-lived per-user rate-limit record.
       tx.update(doc.ref,{tokenHash:null,expiresAtMs:0});
       return {uid:value.uid,sourceAuthTime:value.sourceAuthTime};
     });
     await account(result.uid,result.sourceAuthTime);
-    if(request.auth?.uid===result.uid && H.sourceAuthTime(request.auth.token)) {
-      await account(result.uid,H.sourceAuthTime(request.auth.token));
-      return {reuse:true};
-    }
+    // The one-time bearer identifies the app account, independently of the
+    // browser's previous session. Mint a fresh token bound to the source session.
     // Only a customer UID and original session timestamp are carried over. No admin claims.
     const customToken=await getAuth().createCustomToken(result.uid,{mobileNo:H.uidPattern.exec(result.uid)[1],membershipSourceAuthTime:result.sourceAuthTime});
-    return {customToken,maskedMobile:'••••••'+result.uid.slice(-4)};
+    return {uid:result.uid,customToken,maskedMobile:'••••••'+result.uid.slice(-4)};
   }
   throw new HttpsError('invalid-argument','Invalid request.');
 });
