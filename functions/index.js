@@ -3383,3 +3383,18 @@ exports.panelMarketingManagement = onCall({ region: REGION, cors: true, minInsta
   return handler({ ...request, data: payload });
 });
 
+exports.panelDeleteLeadUsers = onCall(
+  {
+    region: REGION,
+    cors: true,
+    minInstances: 0,
+    maxInstances: 3,
+    concurrency: 4,
+    timeoutSeconds: 240,
+  },
+  require("./leadUserDeletion").createLeadUserDeletion({
+    db,
+    auth: getAuth(),
+    requireMasterAdmin,
+  }),
+);
