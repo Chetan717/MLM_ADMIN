@@ -28,6 +28,7 @@ export const GENERAL_SELECT_TYPES = [
   { name: "Health Tips", value: "Health_Tips" },
 
   { name: "Bonanza", value: "Bonanza" },
+  { name: "Bonanza Premium", value: "Bonanza_Premium" },
   { name: "Domestic Trip", value: "Domestic_Trip" },
   { name: "Achievements", value: "Achievements" },
   { name: "Achievements B", value: "Achievements_B" },
@@ -169,3 +170,16 @@ export const getSelectTypes = (mainType) =>
 
 /** Delete password */
 export const DELETE_PASS = "5688";
+
+export function premiumGraphicError(form) {
+  if (form?.SelectType !== "Bonanza_Premium") return "";
+  const rows = form.GraphicsLink || [];
+  for (const [index, row] of rows.entries()) {
+    if (String(row.active) === "false") continue;
+    const footer = row.position === "right" ? row.footerPhoneRight : row.footerPhoneLeft;
+    if (!row.bannerId || !footer) {
+      return `Graphic ${index + 1}: upload the image badge and the phone-icon-${row.position === "right" ? "right" : "left"} footer.`;
+    }
+  }
+  return "";
+}

@@ -274,6 +274,17 @@ export function GraphicsLinkRow({
                 </div>
               )}
 
+              {selType === "Bonanza_Premium" && [
+                ["footerPhoneLeft", "Footer · phone icon left"],
+                ["footerPhoneRight", "Footer · phone icon right"],
+              ].map(([field, label]) => (
+                <div key={field} className="flex flex-col gap-1.5">
+                  <FieldLabel>{label}</FieldLabel>
+                  <ImageUploadInput value={item[field] || ""} onChange={value => update(field, value)}
+                    storagePath={`${storageBasePath}/footers`} provider={uploadProvider}
+                    placeholder="Paste URL or click ↑ to upload" />
+                </div>
+              ))}
               {/* bannerId — hidden for Festival, Today_Trending, ThankYou_Banner_B, Meeting */}
               {canShowBannerId && (
                 <div className="flex flex-col gap-1.5">

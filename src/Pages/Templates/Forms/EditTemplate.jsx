@@ -11,6 +11,7 @@ import { httpsCallable } from "firebase/functions";
 import {
   ArrowLeft, TrashBin, TriangleThunderbolt, CircleCheck, ChevronDown, Eye, Folder,
 } from "@gravity-ui/icons";
+import { premiumGraphicError } from "../Constant";
 import AchievementEntries, { achievementUploadPending, templateWithSavedAchievements } from "./AchievementEntries";
 import ImageUploadInput from "../../../Utils/Imageuploadinput";
 import { useAdminDeleteGuard } from "../../../Utils/AdminDeleteGuard";
@@ -413,6 +414,8 @@ export default function EditTemplate() {
   // ── handleSubmit: intercept if issues exist ────────────────────────────────
   const handleSubmit = useCallback(async (e) => {
     e.preventDefault();
+    const graphicError = premiumGraphicError(form);
+    if (graphicError) { setError(graphicError); return; }
     if (achievementUploadPending(form)) { setError("Wait for the achievement designs to finish uploading."); return; }
     if (!form?.MainType || !form?.SelectType) { setError("Main Type and Select Type are required."); return; }
 
