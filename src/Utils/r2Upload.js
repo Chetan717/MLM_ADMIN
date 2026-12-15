@@ -1,3 +1,4 @@
+import { trackActivity, currentSection } from "./adminActivity.js";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../Firebase";
 
@@ -57,6 +58,7 @@ export async function uploadTemplateAssetToR2({
     cacheControl,
     onProgress,
   });
+  trackActivity("upload", currentSection());
 
   return publicUrl;
 }

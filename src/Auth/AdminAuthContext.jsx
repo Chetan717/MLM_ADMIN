@@ -4,6 +4,8 @@ import { auth, functions } from "../../Firebase";
 import { httpsCallable } from "firebase/functions";
 import { clearAdminSession, setAdminSession } from "../Utils/adminSession";
 
+import { trackActivity, flushActivity, noteUnlock } from "../Utils/adminActivity.js";
+
 const AuthContext = createContext(null);
 export function AdminAuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
@@ -24,7 +26,9 @@ export function AdminAuthProvider({ children }) {
     setAdminSession(next); setSession(next); setLoading(false);
     } catch (_) { clearAdminSession(); setSession(null); setUnlocked(false); await signOut(auth).catch(()=>null); setLoading(false); }
   }), []);
-  const value = useMemo(() => ({ loading, session, unlocked, markUnlocked:()=>setUnlocked(true), unlock:async password=>{await httpsCallable(functions,"panelUnlockSession")({password});setUnlocked(true);}, logout: async () => {
+  const value = useMemo(() => ({ loading, session, unlocked, markUnlocked:()=>setUnlocked(true), unlock:async password=>{await httpsCallable(functions,"panelUnlockSession")({password});noteUnlock();setUnlocked(true);}, logout: async () => {
+    trackActivity("logout", "session");
+    void flushActivity();
     await httpsCallable(functions, "panelLogout")({}).catch(() => null);
     clearAdminSession(); await signOut(auth); setSession(null); setUnlocked(false);
   }}), [loading, session, unlocked]);

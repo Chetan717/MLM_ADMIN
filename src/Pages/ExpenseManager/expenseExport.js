@@ -1,3 +1,4 @@
+import { trackActivity } from "../../Utils/adminActivity.js";
 import { filterLedger, ledgerRows, monthSummary, monthTitle, payrollRows, salaryNet, salaryPaid, salaryBalance, salaryStatus } from "./expenseModel";
 
 export async function exportExpenseWorkbook(data, filters) {
@@ -46,4 +47,5 @@ export async function exportExpenseWorkbook(data, filters) {
     "Due Day": row.dueDay, Vendor: row.vendor, "Payment Mode": row.paymentMode, Status: row.active === false ? "Inactive" : "Active",
   })), ["Name", "Category", "Default Amount", "Repeat Monthly", "Due Day", "Vendor", "Payment Mode", "Status"]);
   XLSX.writeFile(workbook, `MLMLIVE_Expense_Manager_${filters.month}.xlsx`);
+  trackActivity("export", "expense");
 }

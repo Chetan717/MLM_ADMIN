@@ -1,3 +1,4 @@
+import { trackActivity } from "../../Utils/adminActivity.js";
 import { marketingAction } from "../../Utils/marketingManagement";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -83,6 +84,7 @@ function MemberForm({ member, members, onSaved, onCancel }) {
         commissionPercentage: Number(form.commissionPercentage),
         uplineBonusPercentage: Number(form.uplineBonusPercentage),
       });
+      trackActivity("member", "marketing");
       await onSaved(member ? "Member updated." : "Member created. Add a coupon before using the portal.");
     } catch (error) {
       setErrors({ form: messageOf(error) });
@@ -168,6 +170,7 @@ export default function MarketingTeam() {
     try {
       const target = passwordTarget;
       await httpsCallable(functions, "panelSetMarketingMemberPassword")({ memberId: target.id, password });
+      trackActivity("password", "marketing");
       setSessionPasswords(previous => ({ ...previous, [target.id]: password }));
       setPasswordTarget(null);
       setStatus({ type: "ok", text: `Password changed for ${target.name}. It is visible in the Password column until this page is refreshed. Existing Marketing sessions were signed out.` });
@@ -184,6 +187,7 @@ export default function MarketingTeam() {
     requestDelete(async () => {
       try {
         await marketingAction("panelDeleteMarketingMember", { memberId: member.id });
+        trackActivity("memberDelete", "marketing");
         setStatus({ type: "ok", text: "Member deleted." });
         await load();
       } catch (error) { setStatus({ type: "error", text: messageOf(error) }); }

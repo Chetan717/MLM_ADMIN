@@ -1,3 +1,4 @@
+import { trackActivity } from "../../Utils/adminActivity.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useEffect, useRef, useState } from "react";
 import { useAdminAuth } from "../../Auth/AdminAuthContext";
@@ -51,6 +52,7 @@ export default function PopupManagement() {
   };
   const publish = async () => {
     const result = await publishPopupSettings(session);
+    trackActivity("publish", "popups");
     setData(previous => ({ ...previous, publishedRevision: result.revision }));
     setNotice(`${result.count} active popup(s) published. Cached app feeds update on Home, usually within 5–10 minutes.`);
   };
@@ -62,6 +64,7 @@ export default function PopupManagement() {
   };
   const save = shouldPublish => work(async () => {
     const next = await savePopupSettings(session, { id: editor.id, values: editor, expectedVersion: editor.version });
+    trackActivity("save", "popups");
     setData(next); setEditor(next.campaigns[editor.id]); setNotice("Draft saved. Publish when ready to show it in the app.");
     if (shouldPublish) { await publish(); setEditor(null); }
   });

@@ -1,3 +1,4 @@
+import { trackActivity } from "../../Utils/adminActivity.js";
 import React, { useState, useCallback } from "react";
 import MarketingTeam from "./Marketingteam";
 import CouponCodeManager from "./CouponCodeManager";
@@ -32,7 +33,7 @@ const TABS = [
 
 export default function MainTeam() {
   const [activeTab, setActiveTab] = useState(TABS[0].id);
-  const handleTabChange = useCallback((id) => { setActiveTab(id); }, []);
+  const handleTabChange = useCallback((id) => { setActiveTab(id); trackActivity(id === "coupons" ? "couponsTab" : "membersTab", "marketing"); }, []);
   const panels = TABS.map(tab => { const Component = tab.component; return { id: tab.id, element: <Component /> }; });
 
   return (

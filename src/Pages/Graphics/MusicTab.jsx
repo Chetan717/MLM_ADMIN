@@ -1,3 +1,4 @@
+import { trackActivity } from "../../Utils/adminActivity.js";
 import { useState, useCallback, useEffect } from "react";
 import {
   collection,
@@ -343,6 +344,7 @@ export default function MusicTab() {
           Active: form.Active,
           updatedAt: serverTimestamp(),
         });
+        trackActivity("music", "graphics");
         setItems((prev) =>
           prev.map((i) =>
             i.id === editItem.id
@@ -359,6 +361,7 @@ export default function MusicTab() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        trackActivity("music", "graphics");
         setItems((prev) => [
           ...prev,
           { id: docRef.id, Name_Music: form.Name_Music.trim(), Url: form.Url.trim(), Active: form.Active },
@@ -383,6 +386,7 @@ export default function MusicTab() {
       setDeletingId(target.id);
       try {
         await deleteDoc(doc(db, COLLECTIONS.MUSIC, target.id));
+        trackActivity("musicDelete", "graphics");
         setItems((prev) => prev.filter((i) => i.id !== target.id));
         showSuccess("Music deleted.");
       } catch (err) {

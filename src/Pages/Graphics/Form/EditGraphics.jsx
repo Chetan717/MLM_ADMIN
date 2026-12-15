@@ -1,3 +1,4 @@
+import { trackActivity } from "../../../Utils/adminActivity.js";
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import { notifyAdminTabUpdates } from "../../../Utils/adminTabUpdates.js";
 import useUnsavedFormGuard from "../../../Utils/useUnsavedFormGuard";
@@ -302,6 +303,7 @@ export default function EditGraphics() {
           Active: form.Active,
           updatedAt: serverTimestamp(),
         });
+        trackActivity("update", "graphics", form.GraphicName);
         setSuccess(true);
         notifyAdminTabUpdates('graphics');
         setTimeout(() => navigate("/graphics"), 1200);
@@ -323,6 +325,7 @@ export default function EditGraphics() {
       setDeleteLoading(true);
       try {
         await deleteDoc(doc(db, "mlmgraphics", id));
+        trackActivity("remove", "graphics");
         notifyAdminTabUpdates('graphics');
         navigate("/graphics");
       } catch (err) {

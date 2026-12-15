@@ -315,7 +315,7 @@ export default function ImageUploadInput({
 
       {/* ── Image preview ── */}
       {value?.trim() && (
-        <div className="relative w-full h-28 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 overflow-hidden flex items-center justify-center">
+        <div data-design-preview="" className="relative w-full h-28 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 overflow-hidden flex items-center justify-center">
           <img
             key={value}
             src={value}

@@ -1,3 +1,4 @@
+import { trackActivity } from "../Utils/adminActivity.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../Firebase";
@@ -30,6 +31,7 @@ export default function SecuritySessions() {
     if (!confirm("इस session को logout करना है?")) return;
     try {
       const result = await httpsCallable(functions, "panelRevokeSession")({ sessionId: id });
+      trackActivity("revoke", "security");
       if (result.data.current) { await logout(); location.href = "/login"; } else await load();
     } catch { setError("Session logout नहीं हुआ। दोबारा कोशिश करें।"); }
   };

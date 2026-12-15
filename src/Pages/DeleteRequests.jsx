@@ -1,3 +1,4 @@
+import { trackActivity } from "../Utils/adminActivity.js";
 import { useCallback, useEffect, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { useNavigate } from "react-router";
@@ -40,6 +41,7 @@ export default function DeleteRequests() {
     setWorking(item.id); setError("");
     try {
       await httpsCallable(functions, "panelReviewDeleteRequest")({ requestId: item.id, decision });
+      trackActivity(decision === "approved" ? "approve" : "reject", "delete-requests");
       if (decision === "approved") {
         const separator = item.returnUrl.includes("?") ? "&" : "?";
         navigate(`${item.returnUrl}${separator}deleteRequest=${encodeURIComponent(item.id)}`);

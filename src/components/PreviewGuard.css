@@ -1,0 +1,8 @@
+body.admin-preview-guard :is(img,video,canvas,[data-design-preview]):not(aside img[alt=logo]) {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+body.admin-preview-guard video::-webkit-media-controls-download-button { display: none; }

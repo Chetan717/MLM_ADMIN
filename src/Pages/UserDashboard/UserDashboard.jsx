@@ -1,3 +1,4 @@
+import { trackActivity } from "../../Utils/adminActivity.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { collection, getDocs } from "firebase/firestore";
@@ -385,6 +386,7 @@ export default function UserSubscriptionDashboard() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Subscriptions");
     XLSX.writeFile(wb, `subscriptions_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    trackActivity("export", "userdashboard");
   };
   const exportCSV = () => {
     const ws  = XLSX.utils.json_to_sheet(exportRows);
@@ -392,7 +394,8 @@ export default function UserSubscriptionDashboard() {
     const a   = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
     a.download = `subscriptions_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click(); URL.revokeObjectURL(a.href);
+    a.click();
+    trackActivity("export", "userdashboard"); URL.revokeObjectURL(a.href);
   };
 
   if (loading) return (

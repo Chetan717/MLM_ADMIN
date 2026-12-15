@@ -18,7 +18,7 @@ const TemplateCard = memo(function TemplateCard({ tpl, onEdit, onDelete, isDelet
     <div className="group bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col">
 
       {/* Showcase thumbnail */}
-      <div className="relative h-28 bg-gray-100 dark:bg-gray-800 flex-shrink-0 overflow-hidden">
+      <div data-design-preview="" className="relative h-28 bg-gray-100 dark:bg-gray-800 flex-shrink-0 overflow-hidden">
         {Showcase_url ? (
           <img
             src={Showcase_url}

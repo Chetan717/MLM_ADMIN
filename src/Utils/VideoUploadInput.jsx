@@ -264,7 +264,7 @@ export default function VideoUploadInput({
         <video
           key={value}
           src={value}
-          controls
+          controls controlsList="nodownload" disablePictureInPicture
           muted
           className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 max-h-32 object-contain"
         />

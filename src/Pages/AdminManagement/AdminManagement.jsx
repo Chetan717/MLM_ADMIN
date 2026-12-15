@@ -1,3 +1,4 @@
+import { trackActivity } from "../../Utils/adminActivity.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
@@ -331,6 +332,7 @@ export default function AdminManagement() {
           updatedAt: serverTimestamp(),
         };
         const ref = await addDoc(collection(db, COLLECTIONS.ADMINUSER), payload);
+        trackActivity("create", "adminmanagement");
         setAdmins(prev => [{ id: ref.id, ...payload, createdAt: new Date(), updatedAt: new Date() }, ...prev]);
       } else {
         const payload = {
@@ -343,6 +345,7 @@ export default function AdminManagement() {
           updatedAt: serverTimestamp(),
         };
         await updateDoc(doc(db, COLLECTIONS.ADMINUSER, modal.data.id), payload);
+        trackActivity("update", "adminmanagement");
         setAdmins(prev => prev.map(a => a.id === modal.data.id ? { ...a, ...payload } : a));
       }
       setModal(null);
@@ -366,6 +369,7 @@ export default function AdminManagement() {
       setDeleting(admin.id);
       try {
         await deleteDoc(doc(db, COLLECTIONS.ADMINUSER, admin.id));
+        trackActivity("remove", "adminmanagement");
         setAdmins(prev => prev.filter(a => a.id !== admin.id));
       } catch (err) {
         console.error(err);
@@ -382,6 +386,7 @@ export default function AdminManagement() {
     try {
       const target = passwordTarget;
       await httpsCallable(functions, "panelSetMasterAdminPassword")({ password });
+      trackActivity("password", "adminmanagement");
       if (target?.id) setSessionPasswords(previous => ({ ...previous, [target.id]: password }));
       setPasswordTarget(null);
       window.alert("Master Admin password changed successfully. Other Master Admin sessions were signed out.");
@@ -400,6 +405,7 @@ export default function AdminManagement() {
     setAdmins(prev => prev.map(a => a.id === admin.id ? { ...a, active: next } : a));
     try {
       await updateDoc(doc(db, COLLECTIONS.ADMINUSER, admin.id), { active: next, updatedAt: serverTimestamp() });
+      trackActivity(next ? "enable" : "disable", "adminmanagement");
     } catch (err) {
       console.error(err);
       setAdmins(prev => prev.map(a => a.id === admin.id ? { ...a, active: admin.active } : a));

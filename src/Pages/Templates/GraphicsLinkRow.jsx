@@ -60,7 +60,7 @@ function PreviewTile({ src, label }) {
   if (!src?.trim()) return null;
   return (
     <div className="flex flex-col items-center gap-1">
-      <div className="relative w-16 h-16 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 overflow-hidden flex items-center justify-center">
+      <div data-design-preview="" className="relative w-16 h-16 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 overflow-hidden flex items-center justify-center">
         <img
           key={src}
           src={src}

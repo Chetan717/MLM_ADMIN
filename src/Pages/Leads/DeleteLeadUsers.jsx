@@ -1,3 +1,4 @@
+import { trackActivity } from "../../Utils/adminActivity.js";
 import { useEffect, useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../../Firebase";
@@ -58,6 +59,7 @@ export default function DeleteLeadUsers({ selection, onClose, onDeleted }) {
     try {
       const users = rows.map(({ id, mobile, version }) => ({ id, mobile, version }));
       const { results } = await request("delete", users, { confirmation, expiresAt: preview.expiresAt });
+      trackActivity("leadDelete", "leads", "", users.length);
       setReport(results);
       onDeleted(results.filter(row => row.deleted));
     } catch (error) {

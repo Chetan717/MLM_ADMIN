@@ -1,3 +1,4 @@
+import { trackActivity } from "../../../Utils/adminActivity.js";
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import useUnsavedFormGuard from "../../../Utils/useUnsavedFormGuard";
 import { useState, useCallback, useMemo , useEffect } from "react";
@@ -158,6 +159,7 @@ export default function AddTemplate() {
         ...fields, serial: Number(form.serial) || 0, GraphicsLink: cleanGraphics,
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       });
+      trackActivity("create", "templates", [form.MainType, form.SelectType, form.Subtype].filter(Boolean).join(" · "));
       rememberTemplateChange(templateId, { ...fields, serial: Number(form.serial) || 0, GraphicsLink: cleanGraphics,
         createdAt: new Date(), updatedAt: new Date() }, "added");
       setSuccess(true);

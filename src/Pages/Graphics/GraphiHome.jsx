@@ -1,3 +1,4 @@
+import { trackActivity } from "../../Utils/adminActivity.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { RetainedAdminPanels } from "../../components/RetainedAdminViews.jsx";
 import { useAdminTabUpdates } from "../../Utils/adminTabUpdates.js";
@@ -76,7 +77,7 @@ function SkeletonCard() {
 function ImgTile({ src }) {
   const [ok, setOk] = useState(false);
   return (
-    <div className="relative h-14 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 overflow-hidden flex items-center justify-center">
+    <div data-design-preview="" className="relative h-14 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 overflow-hidden flex items-center justify-center">
       {src ? (
         <>
           <img
@@ -309,6 +310,7 @@ export default function GraphiHome() {
       setDeletingId(id);
       try {
         await deleteDoc(doc(db, "mlmgraphics", id));
+        trackActivity("remove", "graphics");
         setAllItems((prev) => prev.filter((i) => i.id !== id));
       } catch (err) {
         console.error(err);
@@ -354,7 +356,7 @@ export default function GraphiHome() {
       {/* ── Tabs ── */}
       <div className="flex items-center gap-1 p-1 bg-gray-100 dark:bg-gray-800 rounded-2xl w-fit">
         <button
-          onClick={() => setActiveTab("graphics")}
+          onClick={() => {setActiveTab("graphics"); trackActivity("select", "graphics", "Graphics");}}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all duration-200 ${
             activeTab === "graphics"
               ? "bg-white dark:bg-gray-900 text-violet-600 dark:text-violet-400 shadow-sm"
@@ -365,7 +367,7 @@ export default function GraphiHome() {
           Add Graphics
         </button>
         <button
-          onClick={() => setActiveTab("music")}
+          onClick={() => {setActiveTab("music"); trackActivity("select", "graphics", "Music");}}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all duration-200 ${
             activeTab === "music"
               ? "bg-white dark:bg-gray-900 text-violet-600 dark:text-violet-400 shadow-sm"
