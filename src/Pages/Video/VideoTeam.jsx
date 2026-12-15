@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import { useEffect, useRef, useState } from "react";
 import { getApps, initializeApp } from "firebase/app";
 import {
@@ -263,7 +262,6 @@ function Panel({ admin, user }) {
   }
   async function open(id) {
     const res = await call("details", { id });
-    if (admin) trackActivity("videoRead", "video-editing");
     setDetail(res); setPreview(false);
     setLink("");
     setNote("");
@@ -275,7 +273,6 @@ function Panel({ admin, user }) {
   const patch = (k, v) => filter({ ...filters, [k]: v });
   async function command(action, data = {}, target = r.id) {
     await call(action, { id: target, op: crypto.randomUUID(), ...data });
-    if (admin) trackActivity("video", "video-editing");
   }
   async function change(action, data = {}) {
     await command(action, data);
@@ -288,7 +285,6 @@ function Panel({ admin, user }) {
       if (person.password !== person.confirmPassword) throw Error("Passwords do not match.");
       const { confirmPassword, ...data } = person;
       await call("managePanel", { operation:"save", ...data, active:panelAccount?.active === true });
-      if (admin) trackActivity("videoAdmin", "video-editing");
       await loadPanelAccount();
       say("Video Panel account saved. Sign in again with the updated credentials.");
     });
@@ -393,7 +389,6 @@ function Panel({ admin, user }) {
                         .map((c) => c.trim())
                         .filter(Boolean),
                     });
-                    if (admin) trackActivity("videoAdmin", "video-editing");
                     await refresh();
                     say("Service settings saved.");
                   })
@@ -406,9 +401,9 @@ function Panel({ admin, user }) {
             <section className="vt-accounts">
               <header><div><h1>Video Panel account</h1><p className="quiet">One shared login. All video requests appear automatically, without assignment.</p></div><a className="action" href="/video-team" target="_blank" rel="noreferrer">Open panel login</a></header>
               {panelAccount && <article><h3>{panelAccount.name}</h3><p>{panelAccount.email} · {panelAccount.active ? "Active" : "Disabled"}</p><p className="quiet">New request notifications are sent to this email using the existing MLMLive mail service.</p><div className="actions">
-                <button disabled={busy} onClick={()=>work(async()=>{await call("managePanel",{operation:"toggle",active:!panelAccount.active}); if (admin) trackActivity("videoAdmin", "video-editing");await loadPanelAccount();})}>{panelAccount.active?"Deactivate":"Activate"}</button>
-                <button disabled={busy || !panelAccount.email} onClick={()=>work(async()=>{await sendPasswordResetEmail(teamAuth,panelAccount.email); if (admin) trackActivity("password", "video-editing");say("Password reset email requested.");})}>Reset password</button>
-                <button disabled={busy} className="danger" onClick={()=>{if(confirm("Delete the Video Panel login? Customer requests and video files will remain unchanged."))work(async()=>{await call("managePanel",{operation:"delete",confirmed:true}); if (admin) trackActivity("videoAdmin","video-editing");await loadPanelAccount();say("Panel login deleted. Requests retained.");});}}>Delete account</button>
+                <button disabled={busy} onClick={()=>work(async()=>{await call("managePanel",{operation:"toggle",active:!panelAccount.active});await loadPanelAccount();})}>{panelAccount.active?"Deactivate":"Activate"}</button>
+                <button disabled={busy || !panelAccount.email} onClick={()=>work(async()=>{await sendPasswordResetEmail(teamAuth,panelAccount.email);say("Password reset email requested.");})}>Reset password</button>
+                <button disabled={busy} className="danger" onClick={()=>{if(confirm("Delete the Video Panel login? Customer requests and video files will remain unchanged."))work(async()=>{await call("managePanel",{operation:"delete",confirmed:true});await loadPanelAccount();say("Panel login deleted. Requests retained.");});}}>Delete account</button>
               </div></article>}
               <form onSubmit={account}><fieldset disabled={busy} className="vt-account-form"><legend>{panelAccount?"Edit account":"Set up panel login"}</legend>
                 <label>Display name<input required value={person.name} onChange={e=>setPerson({...person,name:e.target.value})}/></label>
@@ -504,7 +499,6 @@ function Panel({ admin, user }) {
                                 { id: r.id, index: i },
                                 true,
                               );
-                              if (admin) trackActivity("videoFiles", "video-editing");
                               if (w) w.location.replace(url);
                               else location.assign(url);
                             } catch (e) {
@@ -529,7 +523,6 @@ function Panel({ admin, user }) {
                           { id: r.id },
                           true,
                         );
-                        if (admin) trackActivity("videoFiles", "video-editing");
                         for (const url of urls) {
                           const a = document.createElement("a");
                           a.href = url;
@@ -640,7 +633,6 @@ function Panel({ admin, user }) {
                             { id: r.id, confirmed: true },
                             true,
                           );
-                          if (admin) trackActivity("remove", "video-editing");
                           await open(r.id);
                           await refresh();
                         });
@@ -734,7 +726,7 @@ function Panel({ admin, user }) {
               {tab==='dashboard'&&<div className="vt-kpis">{[['Total requests',info.stats.total||0,'list','blue'],['In editing',count('Editing'),'play','orange'],['Completed',count('Completed'),'check','green'],['Corrections',count('Correction Requested'),'repeat','purple']].map(([label,value,icon,tone])=><div className={'vt-kpi '+tone} key={label}><Glyph name={icon} size={34}/><div><b>{value}</b><span>{label}</span></div></div>)}</div>}
               <section className="vt-overview">
                 <h2>{applied.archived ? "Archived requests" : "Service overview"}</h2>
-                {applied.archived && <button disabled={busy} onClick={()=>work(async()=>{const result=await call("reindexArchived",{cursor:migrationCursor}); if (admin) trackActivity("videoAdmin", "video-editing");setMigrationCursor(result.cursor);await refresh();say(result.migrated+" old archives indexed."+(result.cursor?" Click again for next batch.":" Archive scan complete."));})}>{migrationCursor?"Index next 10 old archives":"Index older archived requests"}</button>}
+                {applied.archived && <button disabled={busy} onClick={()=>work(async()=>{const result=await call("reindexArchived",{cursor:migrationCursor});setMigrationCursor(result.cursor);await refresh();say(result.migrated+" old archives indexed."+(result.cursor?" Click again for next batch.":" Archive scan complete."));})}>{migrationCursor?"Index next 10 old archives":"Index older archived requests"}</button>}
                 <details><summary>Detailed service metrics</summary><div className="metrics">
                   <div>
                     <b>{info.stats.total || 0}</b>Total requests

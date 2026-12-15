@@ -1,4 +1,3 @@
-import { trackActivity } from "../../../Utils/adminActivity.js";
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import CompanyMultiSelect from "../../../components/CompanyMultiSelect.jsx";
 import { useState, useEffect, useCallback, useMemo } from "react";
@@ -244,7 +243,6 @@ export default function CopyRankPromotion() {
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
               });
-              trackActivity("duplicate", "templates");
               rememberTemplateChange(created.id, { ...rest, Subtype: finalSubtype, Company: company.id,
                 createdAt: new Date(), updatedAt: new Date() }, "added");
               existingKeys.add(dupKey);
@@ -309,7 +307,6 @@ export default function CopyRankPromotion() {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          trackActivity("duplicate", "templates");
           rememberTemplateChange(created.id, { ...rest, Subtype: finalSubtype, Company: targetCompany,
             createdAt: new Date(), updatedAt: new Date() }, "added");
           // Mark as inserted so duplicate within same batch is also caught

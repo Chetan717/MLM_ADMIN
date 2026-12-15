@@ -4,7 +4,7 @@ import { httpsCallable } from "firebase/functions";
 import { Navigate, useNavigate } from "react-router";
 import { auth, functions } from "../../Firebase";
 import { useAdminAuth } from "./AdminAuthContext";
-import { getDeviceInfo } from "../Utils/securityDevice";
+import { getDeviceInfo, deviceProof, browserIdentity } from "../Utils/securityDevice";
 
 const MASKED_ADMIN_EMAIL = "ml***@gmail.com";
 const inputClass = "w-full h-12 border rounded-xl px-4";
@@ -36,6 +36,7 @@ export function SecureLogin() {
     unlocked,
     unlock,
     markUnlocked,
+    logout,
   } = useAdminAuth();
   const [otp, setOtp] = useState("");
   const [challengeId, setChallengeId] = useState("");
@@ -47,6 +48,10 @@ export function SecureLogin() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [step, setStep] = useState("email");
   const [busy, setBusy] = useState(false);
+  const [deviceName,setDeviceName]=useState("");
+  const device=getDeviceInfo();
+  const label=deviceName.trim()?deviceName.trim()+" · "+device.label:device.label;
+  const [decision,setDecision] = useState(null);
   const [error, setError] = useState("");
 
   if (checking) return <LoginBox>Checking session…</LoginBox>;
@@ -91,6 +96,7 @@ export function SecureLogin() {
           placeholder="Strong password"
         />
         <SubmitButton busy={busy}>Unlock Panel</SubmitButton>
+        <button type="button" disabled={busy} className="w-full text-sm text-violet-700" onClick={()=>run(logout)}>Sign out of this browser</button>
       </form>
       <ErrorMessage>{error}</ErrorMessage>
     </LoginBox>;
@@ -99,6 +105,7 @@ export function SecureLogin() {
   const sendOtp = (event) => {
     event.preventDefault();
     run(async () => {
+      await browserIdentity();
       const result = await httpsCallable(functions, "panelStartTwoFactorOtp")({});
       setChallengeId(result.data.challengeId);
       setMaskedEmail(result.data.maskedEmail || MASKED_ADMIN_EMAIL);
@@ -132,19 +139,33 @@ export function SecureLogin() {
         loginTicket: ticket,
         actorId: actor.id,
         password,
-        device: getDeviceInfo(),
+        device: {...device,label},
+        proof: await deviceProof(["login",challengeId,ticket,actor.id]),
       });
+      setPassword(""); setConfirmPassword(""); setOtp(""); setTicket("");
+      if (["pending","denied"].includes(result.data.access)) {
+        setDecision(result.data);
+        setStep("decision");
+        return;
+      }
+      setStep("email");
       await signInWithCustomToken(auth, result.data.token);
       markUnlocked();
-      if (result.data.loginAlert) {
-        const previous = result.data.loginAlert;
-        alert(`Last login: ${new Date(previous.createdAt).toLocaleString()}\n${previous.device?.label || "Unknown device"}\nIP: ${previous.ip || "Unavailable"}\n${previous.location || "Location unavailable"}`);
-      }
       navigate("/", { replace: true });
     });
   };
 
   return <LoginBox title="Admin Secure Login" sub="Email OTP → account → strong password">
+    {step === "decision" && <div className="space-y-4">
+      <section role="status" className="rounded-2xl border border-slate-200 p-4 space-y-2">
+        <h2 className="font-bold text-slate-900">{decision.access==="pending"?"Waiting for device approval":"Device access denied"}</h2>
+        <p className="text-sm text-slate-600">{actor?.name} · {label}</p>
+        <p className="text-xs text-slate-500">Device ID</p>
+        <code className="block text-sm break-all select-all">{decision.deviceId}</code>
+        <p className="text-sm">{decision.access==="pending"?"Master Admin से यह Device ID verify करवाएँ।":"इस browser की access बंद है। Master Admin से संपर्क करें।"} Approval मिलने के बाद नए email OTP और password से login करें।</p>
+      </section>
+      <button type="button" className="w-full rounded-xl bg-violet-600 text-white py-3" onClick={()=>{setStep("email");setActor(null);setActors([]);setDecision(null);}}>Back to sign in</button>
+    </div>}
     {step === "email" && <form onSubmit={sendOtp} className="space-y-4">
       <div className="rounded-xl border border-violet-200 bg-violet-50 p-4 text-center">
         <p className="text-sm text-gray-600">Admin OTP केवल इस email पर भेजा जाएगा</p>
@@ -190,6 +211,11 @@ export function SecureLogin() {
       </button>)}
     </div>}
     {step === "password" && <form onSubmit={enter} className="space-y-3">
+      <label className="block text-sm text-slate-600">Device name (optional)
+        <input type="text" maxLength={36} autoComplete="off" className={inputClass+" mt-1"}
+          placeholder={device.label} value={deviceName} onChange={e=>setDeviceName(e.target.value)}/>
+      </label>
+      <p className="text-xs text-slate-600">New browser? Master Admin approval is required. {actor?.passwordConfigured ? "" : "Password is saved only after approval."}</p>
       <p className="font-semibold">{actor?.passwordConfigured ? "Password डालें" : "Strong password बनाएं"}</p>
       <input
         className={inputClass}

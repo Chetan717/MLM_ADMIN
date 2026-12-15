@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAdminAuth } from "../../Auth/AdminAuthContext";
@@ -81,7 +80,6 @@ export default function ExpenseManager() {
       // against the current server document for concurrent edits.
       applyExpenseCommand(data, command, { actor: session.id || session.uid });
       const result = await saveExpenseCommand(session, command);
-      trackActivity("save", "expense");
       setSnapshot(result); setNotice(success);
       return result.data;
     } catch (err) { const message = expenseError(err); setError(message); throw new Error(message); }

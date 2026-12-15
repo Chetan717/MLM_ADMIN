@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { Fragment, useState, useCallback, useMemo } from "react";
 import { getAdminSession } from "../../Utils/adminSession";
@@ -132,7 +131,6 @@ function LeadPanel({ lead, onClose, onSave }) {
       const docRef = doc(db, COLLECTIONS.LEADMANAGEMENT, mobile);
       const data = { status, notes, followupDate, updatedAt: new Date(), mobile, name: lead.name };
       await setDoc(docRef, data, { merge: true });
-      trackActivity("saveLead", "leads");
       onSave(mobile, { leadStatus: status, leadNotes: notes, leadFollowup: followupDate });
       onClose();
     } catch (e) {
@@ -797,7 +795,6 @@ export default function Leads() {
       const assign = httpsCallable(functions, "panelAssignPaymentMarketingUsers");
       for (let offset = 0; offset < ids.length; offset += 100) {
         await assign({ memberId: mteamMember.id, userIds: ids.slice(offset, offset + 100) });
-        trackActivity("assign", "leads", "", ids.slice(offset,offset + 100).length);
       }
 
       setAssignResult({ success: true, count: selectedUserIds.size, member: mteamMember.name });
@@ -841,8 +838,7 @@ export default function Leads() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
     a.download = `leads_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    trackActivity("export", "leads"); URL.revokeObjectURL(a.href);
+    a.click(); URL.revokeObjectURL(a.href);
   };
 
   const hasActiveFilters = includePlanOnly || filterType !== "all" || filterPlan !== "all" || filterExpiry !== "all" ||

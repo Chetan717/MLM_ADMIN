@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import { useCallback, useEffect, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { auth, functions } from "../../../Firebase";
@@ -49,7 +48,6 @@ export default function AppPlans() {
         videoCredits: p.serviceType === "poster" ? null : p.videoCredits,
       }));
       const result = (await savePlans({ plans: catalog, expectedVersion: version })).data;
-      trackActivity("save", "plans");
       setPlans(result.plans); setVersion(result.version); setSuccess(true);
       adminReadCache.invalidate(auth.currentUser?.uid, "app-plans");
     } catch (e) { setError(e.message || "App plans could not save."); }

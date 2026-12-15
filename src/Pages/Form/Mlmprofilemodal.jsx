@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { compareOptionLabels, searchText } from "../../components/selectOptions.js";
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -1434,7 +1433,6 @@ export default function MLMProfilePage() {
           doc(db, COLLECTIONS.MLMPROFILES, existingDocId),
           profileData,
         );
-        trackActivity("profile", "leads");
         sessionStorage.setItem(
           "mlmProfile",
           JSON.stringify({ id: existingDocId, ...profileData }),
@@ -1444,7 +1442,6 @@ export default function MLMProfilePage() {
           ...profileData,
           createdAt: serverTimestamp(),
         });
-        trackActivity("profile", "leads");
         sessionStorage.setItem(
           "mlmProfile",
           JSON.stringify({ id: newDoc.id, ...profileData }),
@@ -1499,7 +1496,6 @@ export default function MLMProfilePage() {
     setDeleting(true);
     try {
       await deleteProfileAndCompanySelection(existingDocId);
-      trackActivity("profileDelete", "leads");
 
       toast.success("Profile deleted successfully.");
       setShowDeleteModal(false);

@@ -1,4 +1,3 @@
-import { trackActivity, currentSection } from "./adminActivity.js";
 import { useCallback, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../Firebase";
@@ -31,7 +30,6 @@ export function useAdminDeleteGuard() {
           resourceLabel: requestContext.resourceLabel || "",
           returnUrl: requestContext.returnUrl || "",
         });
-        trackActivity("request", currentSection());
         showMessage("Delete request Master Admin ko bhej diya gaya hai.");
       } catch (error) {
         console.error(error);

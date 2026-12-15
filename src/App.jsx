@@ -1,3 +1,5 @@
+import PreviewGuard from "./components/ActivityTracker.jsx";
+import {isMaster} from "./Utils/securityDevice";
 import Home from "./Pages/Home";
 import { SecureLogin as Login } from "./Auth/SecureLogin";
 import ProtectedRoute from "./Auth/ProtectedR";
@@ -25,9 +27,6 @@ import Notifications from "./Pages/Notifications/Notifications";
 import DeleteRequests from "./Pages/DeleteRequests";
 import { lazy, Suspense } from "react";
 
-import ActivityTracker from "./components/ActivityTracker.jsx";
-import { canViewActivity } from "./Utils/adminActivity.js";
-const ActivityLog = lazy(() => import("./Pages/Activity/ActivityLog.jsx"));
 const ExpenseManager = lazy(() => import("./Pages/ExpenseManager/ExpenseManager"));
 const PopupManagement = lazy(() => import("./Pages/Popups/PopupManagement"));
 const Payments = lazy(() => import("./Pages/Payments/Payments"));
@@ -52,7 +51,6 @@ const ADMIN_PAGES = [
   { path: "/leads", element: <Leads /> },
   { path: "/templatedata", element: <TemplateData /> },
   { path: "/adminmanagement", element: <AdminManagement /> },
-  { path: "/security", element: <SecuritySessions /> },
   { path: "/taskmanagement", element: <TaskManagement /> },
   { path: "/notifications", element: <Notifications /> },
   { path: "/delete-requests", element: <DeleteRequests /> },
@@ -61,12 +59,11 @@ const ADMIN_PAGES = [
 ];
 
 function AdminWorkspace() {
-  const { session } = useAdminAuth();
-  return <Layout><ActivityTracker /><RetainedAdminRoutes pages={ADMIN_PAGES}>
+  const {session}=useAdminAuth();
+  return <Layout><PreviewGuard /><RetainedAdminRoutes pages={ADMIN_PAGES}>
     <Routes>
-      <Route path="/activity" element={canViewActivity(session)
-        ? <Suspense fallback={<p className="p-6">Loading activity…</p>}><ActivityLog /></Suspense>
-        : <Navigate to="/" replace />} />
+      <Route path="/security" element={isMaster(session) ? <SecuritySessions /> : <Navigate to="/" replace />} />
+      <Route path="/activity" element={<Navigate to={isMaster(session) ? "/security" : "/"} replace />} />
       <Route path="/companies/add" element={<AddCompanies />} />
       <Route path="/companies/edit/:id" element={<EditCompanies />} />
       <Route path="/templates/add" element={<AddTemplate />} />

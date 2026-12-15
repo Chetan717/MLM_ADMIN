@@ -26,7 +26,6 @@ const PAGE_LABELS = {
   adminmanagement: "Admin Management",
   expense:       "Expense Manager",
   popups:        "App Popups",
-  activity:      "Activity Log",
   security:      "Login Activity",
   delete_requests: "Delete Requests",
   logout:        "Logout",

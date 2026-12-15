@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import PaymentCleanup from "./PaymentCleanup";
 import PaymentReview, { RepairCredits } from "./PaymentReview";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -95,7 +94,6 @@ export default function Payments() {
             : {}),
         })
       ).data;
-      trackActivity("reconcile", "payments");
       setSelected(null);
       setRecoveryOrder("");
       await load(null, true);
@@ -115,7 +113,6 @@ export default function Payments() {
     setError("");
     try {
       await closeUncreated({ purchaseId: row.id, reason: closeReason.trim() });
-      trackActivity("close", "payments");
       setSelected(null);
       setCloseReason("");
       await load(null, true);

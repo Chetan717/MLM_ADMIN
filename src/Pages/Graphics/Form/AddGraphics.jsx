@@ -1,4 +1,3 @@
-import { trackActivity } from "../../../Utils/adminActivity.js";
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import { notifyAdminTabUpdates } from "../../../Utils/adminTabUpdates.js";
 import useUnsavedFormGuard from "../../../Utils/useUnsavedFormGuard";
@@ -177,7 +176,6 @@ export default function AddGraphics() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      trackActivity("create", "graphics", form.GraphicName);
       setSuccess(true);
       notifyAdminTabUpdates('graphics');
       setTimeout(() => navigate("/graphics"), 1200);

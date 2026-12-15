@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import "../../components/TaskDashboardV3.css";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
@@ -386,7 +385,6 @@ export default function TaskManagement() {
         updatedByName: admin.name || "Admin",
         updatedByPanel: "admin",
       });
-      trackActivity("taskStatus", "taskmanagement", [task.name, nextStatus].join(" · "));
     } catch (statusError) {
       console.error(statusError);
       setTasks((items) => items.map((item) => item.id === task.id ? { ...item, status: previousStatus } : item));
@@ -420,7 +418,6 @@ export default function TaskManagement() {
         updatedByName: creatorName,
         updatedByPanel: "admin",
       });
-      trackActivity("create", "taskmanagement", payload.name);
       setCreating(false);
     } catch (createError) {
       console.error(createError);
@@ -444,7 +441,6 @@ export default function TaskManagement() {
         updatedByPanel: "admin",
       };
       await updateDoc(doc(db, COLLECTIONS.TASKM, editing.id), updates);
-      trackActivity("update", "taskmanagement", payload.name);
       setTasks((items) => items.map((item) => item.id === editing.id ? { ...item, ...Object.fromEntries(Object.entries(payload).filter(([key])=>key!=="files")) } : item));
       setEditing(null);
     } catch (saveError) {
@@ -465,7 +461,6 @@ export default function TaskManagement() {
     try {
       if (ids.length === 1) {
         await deleteDoc(doc(db, COLLECTIONS.TASKM, ids[0]));
-        trackActivity("remove", "taskmanagement");
       } else {
         // Firestore accepts at most 500 writes per batch. Keep headroom so a
         // large cross-page selection remains safe.
@@ -473,7 +468,6 @@ export default function TaskManagement() {
           const batch = writeBatch(db);
           ids.slice(start, start + 450).forEach((id) => batch.delete(doc(db, COLLECTIONS.TASKM, id)));
           await batch.commit();
-          trackActivity("remove", "taskmanagement", "", ids.slice(start, start + 450).length);
         }
       }
       const removed = new Set(ids);

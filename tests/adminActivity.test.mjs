@@ -2,9 +2,10 @@ import {test, before, after} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
-import {generateKeyPairSync, sign, randomUUID} from "node:crypto";
+import {generateKeyPairSync, sign, randomBytes} from "node:crypto";
 import worker from "../Cloudflare/src/index.js";
-import {canViewActivity} from "../src/Utils/adminActivity.js";
+import gate from "../functions/deviceGate.js";
+import {isMaster} from "../src/Utils/securityDevice.js";
 
 const {publicKey,privateKey}=generateKeyPairSync("rsa",{modulusLength:2048});
 const originalFetch=globalThis.fetch;
@@ -15,20 +16,21 @@ const base="https://example.test";
 const db=new DatabaseSync(":memory:");
 const queries=[];
 const env={
+  DEVICE_GATE_KEY:randomBytes(32).toString("hex"),
   FIREBASE_PROJECT_ID:"example",
   WEB_ORIGINS:base,
   DB:{
     prepare(query){
       return {bind(...args){
         const st=db.prepare(query);
-        return {run:()=>st.run(...args),all:()=>{queries.push({query,args});return {results:st.all(...args)};}};
+        return {first:()=>st.get(...args),run:()=>({meta:st.run(...args)}),all:()=>{queries.push({query,args});return {results:st.all(...args)};}};
       }};
     },
     batch(items){ for(const item of items)item.run(); },
   },
 };
 before(()=>{
-  const ddl=readFileSync(new URL("../Cloudflare/migrations/0003_admin_activity.sql",import.meta.url),"utf8");
+  const ddl=readFileSync(new URL("../Cloudflare/migrations/0004_admin_devices.sql",import.meta.url),"utf8");
   db.exec(ddl);db.exec(ddl);
   globalThis.fetch=async url=>{
     assert.match(String(url),/^https:\/\/www.googleapis.com\/service_accounts\/v1\/jwk\//);
@@ -50,71 +52,129 @@ function req(actor, url="/activity", body, method=body?"POST":"GET",origin=base)
   if(actor)headers.Authorization="Bearer "+token(actor);
   return worker.fetch(new Request(base+url,{method,headers,body:body?JSON.stringify(body):undefined}),env);
 }
-const row=(event="view",section="templates")=>({event,section,key:randomUUID()});
-
-test("only the master owner can see the menu or directly read logs and names",async()=>{
-  assert.equal(canViewActivity({...admin,id:"owner1"}),true);
-  assert.equal(canViewActivity({...staff,role:"Master Admin",id:"member"}),false);
-  for(const a of [staff,{...staff,role:"Master Admin"},{...admin,adminId:"wrong"},{...admin,panel:"marketing"}]){
-    assert.equal((await req(a)).status,403);
-    assert.equal((await req(a,"/activity?people=1")).status,403);
-  }
-  assert.equal(queries.length,0);
+const main={op:"register",actor:"owner1",owner:"owner1",role:"Master Admin",name:"Owner",device:"a".repeat(32),label:"Edge on Windows"};
+const other={...main,actor:"member",role:"Designer",name:"Staff",device:"b".repeat(32)};
+const uid=()=>"panel_"+randomBytes(24).toString("hex");
+const account={...main,uid:uid(),expires:Date.now()+360000};
+const member={...other,uid:uid(),expires:Date.now()+360000};
+const internal=(p,key=env.DEVICE_GATE_KEY)=>worker.fetch(new Request(base+"/internal/device",{
+  method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(p)
+}),env);
+async function call(p) {
+  const r=await internal(p);
+  if(!r.ok) throw Error("status "+r.status);
+  return r.json();
+}
+const pulse=a=>req(a,"/devices/pulse",{});
+const claims={...staff,adminDevice:member.device,sub:member.uid};
+test("device identity requires the private key and correct OTP ticket context",async()=>{
+  const keys=generateKeyPairSync("ec",{namedCurve:"prime256v1"});
+  const context=["login","challenge","ticket","actor"];
+  const proof={key:keys.publicKey.export({type:"spki",format:"der"}).toString("hex"),
+    signature:sign("sha256",Buffer.from(JSON.stringify(context)),{key:keys.privateKey,dsaEncoding:"ieee-p1363"}).toString("hex")};
+  const id=gate.verifyProof(proof,context);
+  assert.match(id,/^[a-f0-9]{32}$/);
+  assert.throws(()=>gate.verifyProof({key:proof.key},context));
+  assert.throws(()=>gate.verifyProof(proof,[...context,"newTicket"]));
+  assert.throws(()=>gate.verifyProof(proof,context,main.device));
 });
-
-test("authentication, expiry, origin and route boundaries apply before recording", async()=>{
-  assert.equal((await req(null)).status,401);
-  assert.equal((await req({...admin,exp:time-1})).status,401);
-  assert.equal((await req(admin,"/activity",null,"GET","https://elsewhere.test")).status,403);
-  assert.equal((await req({...staff,panel:"marketing"},"/activity",[row()])).status,403);
-  assert.equal((await req(staff,"/tasks")).status,403);
-  assert.equal((await req(admin,"/activity",null,"DELETE")).status,405);
-  const preflight=await req(null,"/activity",null,"OPTIONS");
-  assert.equal(preflight.status,204);
-  assert.equal(preflight.headers.get("access-control-allow-origin"),base);
+test("old events are disabled and internal control requires a server credential",async()=>{
+  assert.equal((await req(admin,"/activity",[])).status,410);
+  assert.equal((await req(admin)).status,410);
+  assert.equal((await internal(main,token(admin))).status,403);
+  assert.equal((await pulse(staff)).status,403);
+  assert.equal((await pulse(null)).status,401);
+  assert.equal(isMaster({id:"owner1",...admin}),true);
+  assert.equal(isMaster({id:"owner1",...admin,actorType:"subuser"}),false);
 });
-
-test("reject spoofed actor, malformed actions, large batches and invalid cursors",async()=>{
-  for(const rows of [[{...row(),actor:"owner1"}],[row("fake")],[row("view","bad")],[],Array.from({length:13},()=>row())]){
-    assert.equal((await req(staff,"/activity",rows)).status,400);
-  }
-  for(const q of ["before=abc","day=2026-02-31","day=2026-02-01x"]){
-    assert.equal((await req(admin,"/activity?"+q)).status,400);
+test("first master requires manual setup, same browser stays pending, no tokens",async()=>{
+  const pending=await call(main);
+  assert.equal(pending.access,"pending");
+  assert.equal((await call(main)).id,pending.id);
+  await assert.rejects(call({...account,op:"activate",revision:1}));
+  db.prepare("UPDATE admin_devices SET access='allowed' WHERE actor=owner AND device=?").run(main.device);
+  await call({...account,op:"activate",revision:1});
+  const pendingStaff=await gate.startDevice({identity:other,call});
+  assert.deepEqual(pendingStaff,{deviceId:other.device,access:"pending"});
+  assert.equal((await call(other)).revision,1);
+  assert.equal((await pulse(claims)).status,403);
+  assert.equal(db.prepare("SELECT count(*) n FROM admin_devices").get().n,2);
+});
+test("only active master can approve, stale changes and own-device denial blocked",async()=>{
+  const page=await call({...account,op:"list"});
+  assert.equal(page.items.length,2);
+  assert.equal(page.items[1].current,true);
+  assert.ok(!("uid" in page.items[1]));
+  await assert.rejects(call({...account,op:"change",id:page.items[1].id,revision:2,action:"denied"}));
+  await assert.rejects(call({...member,op:"list"}));
+  await assert.rejects(call({...account,uid:uid(),op:"list"}));
+  const allow={...account,op:"change",id:page.items[0].id,revision:1,action:"allowed"};
+  assert.equal((await call(allow)).ok,true);
+  await assert.rejects(call(allow),/409/);
+  assert.equal((await pulse(claims)).status,403);
+});
+test("fresh approved sign-in activates one device and heartbeat updates that same row",async()=>{
+  const result=await gate.startDevice({identity:other,call,prepare:async()=>{},activate:async()=>member,issue:async()=>"token"});
+  assert.equal(result.token,"token");
+  assert.equal((await pulse(claims)).status,204);
+  assert.equal((await pulse({...claims,sub:uid()})).status,403);
+  assert.equal((await req(claims,"/tasks")).status,403);
+  await assert.rejects(call({...member,op:"list"}));
+  db.prepare("UPDATE admin_devices SET seen=? WHERE actor='member'").run(Date.now()-181000);
+  const list=async()=> (await call({...account,op:"list"})).items[0];
+  const offline=await list();
+  assert.equal(offline.live,false);
+  assert.ok(offline.offline);
+  assert.equal((await pulse(claims)).status,204);
+  const live=await list();
+  assert.equal(live.live,true);
+  assert.equal(live.offline,offline.offline);
+  assert.equal(live.id,offline.id);
+});
+test("denial stops active tokens, repeat attempts do not reopen denied access",async()=>{
+  const {id,revision}=await call(other);
+  const deny={...account,op:"change",action:"denied",id,revision};
+  assert.equal((await call({...deny,op:"inspect"})).uid,member.uid);
+  await call(deny);
+  assert.equal((await pulse(claims)).status,403);
+  assert.equal((await gate.startDevice({identity:other,call})).access,"denied");
+  assert.equal((await call(other)).id,id);
+  await assert.rejects(call({...member,op:"activate",revision}));
+  const result=await call({...account,op:"list",filter:"denied"});
+  assert.equal(result.items.length,1);
+  assert.ok(result.items[0].offline);
+  await call({...deny,revision:revision+1,action:"allowed"});
+  assert.equal((await pulse(claims)).status,403);
+});
+test("same device replacement, late logout and later end are scoped to one UID",async()=>{
+  const next={...member,uid:uid()};
+  const row=await call(other);
+  await call({...next,op:"activate",revision:row.revision});
+  await call({...member,op:"end"});
+  assert.equal((await call(other)).uid,next.uid);
+  await call({...next,op:"end"});
+  assert.equal((await call(other)).uid,null);
+  assert.equal((await call(other)).access,"allowed");
+});
+test("list is tenant scoped with 5 rows per page, no count, no offset",async()=>{
+  const more={...other,owner:"unrelated"};
+  await call(more);
+  for(let i=0;i<7;i++)await call({...other,actor:"user"+i});
+  const page=await call({...account,op:"list"}),last=await call({...account,op:"list",before:page.next});
+  assert.equal(page.items.length,5);
+  assert.equal(last.items.length,4);
+  assert.equal(last.next,null);
+  assert.equal(new Set([...page.items,...last.items].map(i=>i.id)).size,9);
+  for (const {query,args} of queries) {
+    assert.doesNotMatch(query,/OFFSET|COUNT\(/i);
+    const plan=db.prepare("EXPLAIN QUERY PLAN "+query).all(...args).map(i=>i.detail).join();
+    assert.match(plan,/SEARCH admin_devices USING INDEX admin_device_(list|access)/);
   }
 });
-
-test("admins without task permission write safely, retry is idempotent, reads are tenant scoped",async()=>{
-  const rows=[row("login","session"),...Array.from({length:10},()=>row())];
-  for(let n=0;n<2;n++)assert.equal((await req(staff,"/activity",rows)).status,204);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM admin_activity").get().n,11);
-  const others={...admin,ownerAdminId:"other",adminId:"other"};
-  assert.equal((await req(others,"/activity",[row("login","session")])).status,204);
-  const people=await (await req(admin,"/activity?people=1")).json();
-  assert.deepEqual(people.items,[{actor:"member",name:"Designer",role:"Designer"}]);
-  const list=await req(admin);
-  assert.equal(list.headers.get("cache-control"),"no-store");
-  const first=await list.json();
-  assert.equal(first.items.length,5);
-  assert.ok(first.items.every(r=>r.actor==="member" && r.role==="Designer"));
-  assert.equal((await req(admin,"/activity",[row()])).status,204);
-  const second=await (await req(admin,"/activity?before="+first.next)).json();
-  const third=await (await req(admin,"/activity?before="+second.next)).json();
-  assert.equal(second.items.length,5);
-  assert.equal(third.items.length,1);
-  assert.equal(third.next,null);
-  assert.deepEqual([...first.items,...second.items,...third.items].map(x=>x.id),Array.from({length:11},(_,i)=>11-i));
-});
-
-test("day boundary in IST, indexed actor pagination and no count or offset queries",async()=>{
-  db.exec("UPDATE admin_activity SET logged_at="+Date.parse("2026-12-09T18:29:59Z")+" WHERE actor='member'");
-  db.exec("UPDATE admin_activity SET logged_at="+Date.parse("2026-12-09T18:30:00Z")+" WHERE id=1");
-  const list=await (await req(admin,"/activity?actor=member&day=2026-12-10")).json();
-  assert.deepEqual(list.items.map(x=>x.id),[1]);
-  for(const {query,args} of queries.filter(q=>q.query.includes("FROM admin_activity"))){
-    assert.match(query,/LIMIT 6$/);
-    assert.doesNotMatch(query,/COUNT|OFFSET/i);
-    const plan=db.prepare("EXPLAIN QUERY PLAN "+query).all(...args).map(r=>r.detail).join(" ");
-    assert.match(plan,/SEARCH admin_activity USING INDEX activity_(by_actor|feed)/);
-    assert.doesNotMatch(plan,/TEMP B-TREE/);
-  }
+test("rejected activation never issues a token and removes temporary session",async()=>{
+  const retired=[];
+  await assert.rejects(gate.startDevice({identity:other,
+    call:async p=>{if(p.op==="register")return {access:"allowed",revision:4};if(p.op==="activate")throw Error("conflict");},
+    retire:async uid=>retired.push(uid),prepare:async()=>{},activate:async()=>member,issue:async()=>assert.fail("issued")}),/conflict/);
+  assert.deepEqual(retired,[member.uid]);
 });

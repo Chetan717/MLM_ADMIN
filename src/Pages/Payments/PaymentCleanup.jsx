@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import { useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../../Firebase";
@@ -33,7 +32,6 @@ export default function PaymentCleanup({ onCleared }) {
     try {
       const { data } = await cleanup({ action, mode, before, cursor: nextCursor,
         ...(action === "clear" ? { preview: page.preview, confirmation } : {}) });
-      if (action === "clear") trackActivity("cleanup", "payments");
       setCursor(nextCursor);
       setPage(data);
       setConfirmation("");

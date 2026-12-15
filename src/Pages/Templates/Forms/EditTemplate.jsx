@@ -1,4 +1,3 @@
-import { trackActivity } from "../../../Utils/adminActivity.js";
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import useUnsavedFormGuard from "../../../Utils/useUnsavedFormGuard";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -398,7 +397,6 @@ export default function EditTemplate() {
       }
 
       await batch.commit();
-      trackActivity("update", "templates", [formData.MainType, formData.SelectType, formData.Subtype].filter(Boolean).join(" · "));
       rememberTemplateChange(id, { ...(removeEntries ? { achievementEntries: undefined } : {}), ...fields, serial: Number(formData.serial) || 0,
         GraphicsLink: cleanGraphics, updatedAt: new Date() });
       rememberAdminRow(COLLECTIONS.TEMPLATEQUALITY, id, { ...qualityRecord, updatedAt: new Date() });
@@ -454,7 +452,6 @@ export default function EditTemplate() {
       try {
         if (deleteRequestId) await httpsCallable(functions, "panelFinalizeApprovedDelete")({ requestId: deleteRequestId });
         else await deleteDoc(doc(db, "mlmtemplate", id));
-             trackActivity("remove", "templates");
         rememberTemplateChange(id, null);
         rememberAdminRow(COLLECTIONS.TEMPLATEQUALITY, id, null);
         navigate("/templates");

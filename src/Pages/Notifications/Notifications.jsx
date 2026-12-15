@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../../Firebase";
@@ -127,7 +126,6 @@ export default function Notifications() {
         ...form,
         imageUrl,
       });
-      trackActivity("send", "notifications");
 
       setStatus({
         type: "ok",
@@ -168,7 +166,6 @@ export default function Notifications() {
         clearAll,
         campaignIds: clearAll ? [] : [...selected],
       });
-      trackActivity("remove", "notifications");
 
       setSelected(new Set());
 

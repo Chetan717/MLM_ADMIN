@@ -14,12 +14,11 @@ const {
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { createTemplateAssetCleanupQueue } = require("./templateAssetCleanupQueue");
-const { latestActorSession, sessionPage, validSessionCursor } = require("./panelSessionReads");
+const deviceGate = require("./deviceGate");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const {
   FieldValue,
-  FieldPath,
   Timestamp,
   getFirestore,
 } = require("firebase-admin/firestore");
@@ -65,6 +64,8 @@ const db = getFirestore();
 
 const templateAssetCleanupQueue = createTemplateAssetCleanupQueue({ db, Timestamp });
 const scrypt = promisify(crypto.scrypt);
+const DEVICE_GATE_KEY = defineSecret("DEVICE_GATE_KEY");
+const ADMIN_DEVICE_WORKER_URL = defineString("ADMIN_DEVICE_WORKER_URL",{default:""});
 const EMAIL_PASS = defineSecret("EMAIL_PASS");
 const EXPO_ACCESS_TOKEN = defineSecret("EXPO_ACCESS_TOKEN");
 const R2_ACCOUNT_ID = defineSecret("R2_ACCOUNT_ID");
@@ -555,13 +556,14 @@ async function readTicket(id, ticket) {
 async function passwordHash(password, salt) {
   return (await scrypt(password, salt, 64)).toString("hex");
 }
-async function verifyOrCreatePassword(ownerId, actorId, password, allowCreate) {
+async function verifyOrCreatePassword(ownerId, actorId, password, allowCreate, deferSetup = false) {
   if (!strongPassword(password)) throw passwordError();
   const ref = db
       .collection("_panelCredentials")
       .doc(hash(`admin:${ownerId}:${actorId}`)),
     snap = await ref.get();
   if (!snap.exists) {
+    if (deferSetup) return false;
     if (!allowCreate)
       throw new HttpsError(
         "failed-precondition",
@@ -585,22 +587,7 @@ async function verifyOrCreatePassword(ownerId, actorId, password, allowCreate) {
     b = Buffer.from(String(data.passwordHash || ""), "hex");
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b))
     throw new HttpsError("unauthenticated", "Incorrect password.");
-}
-function sessionPublic(doc) {
-  const d = doc.data();
-  return {
-    id: doc.id,
-    actorId: d.actorId,
-    actorName: d.actorName,
-    actorType: d.actorType,
-    ip: d.ip,
-    location: d.location,
-    device: d.device,
-    createdAt: d.createdAt?.toMillis?.() || null,
-    lastSeenAt: d.lastSeenAt?.toMillis?.() || null,
-    expiresAt: d.expiresAt?.toMillis?.() || null,
-    revoked: d.revoked === true,
-  };
+  return true;
 }
 async function requireSession(request) {
   if (request.auth?.token?.panel !== "admin")
@@ -610,6 +597,9 @@ async function requireSession(request) {
   if (
     !snap.exists ||
     snap.data().panel !== "admin" ||
+    !snap.data().adminDevice || snap.data().adminDevice !== request.auth.token.adminDevice ||
+    snap.data().ownerId !== request.auth.token.ownerAdminId ||
+    snap.data().actorId !== request.auth.token.adminId ||
     snap.data().revoked === true ||
     snap.data().expiresAt.toMillis() <= Date.now()
   )
@@ -1859,148 +1849,122 @@ exports.panelVerifyTwoFactorOtp = onCall(
     return { loginTicket: verified.ticket, actors: await actorsFor(owner) };
   },
 );
-exports.panelCreateSessionFromTwoFactor = onCall(
-  { region: REGION, cors: true },
-  async (request) => {
-    const challengeId = String(request.data?.challengeId || ""),
-      ticket = String(request.data?.loginTicket || "");
-    const actorId = String(request.data?.actorId || ""),
-      password = String(request.data?.password || "");
-    await rateLimit("admin_password_ip", ipOf(request), 20, 600000);
-    const { ref: challengeRef, data: verified } = await readTicket(
-      challengeId,
-      ticket,
-    );
-    const owner = await ownerForId(verified.ownerId),
-      actor = await actorFor(owner, actorId);
-    await verifyOrCreatePassword(owner.id, actor.id, password, true);
-    await challengeRef.update({ used: true, ticketHash: FieldValue.delete() });
-    const tabs =
-      actor.actorType === "owner" ? OWNER_TABS : safeTabs(actor.assigntab);
-    const claims = {
-      panel: "admin",
-      actorType: actor.actorType,
-      adminId: actor.id,
-      ownerAdminId: owner.id,
-      name: cleanText(actor.name || "Admin", 80),
-      role: actor.role || "Admin",
-      tabs,
-    };
-    const uid = `panel_${hash(`admin:${owner.id}:${actor.id}:${crypto.randomBytes(24).toString("hex")}`).slice(0, 48)}`;
-    const prior = await latestActorSession(db, owner.id, actor.id);
-    const previous = prior ? sessionPublic(prior) : null;
-    const now = Timestamp.now(),
-      expiresAt = Timestamp.fromMillis(Date.now() + SESSION_MS);
-    await db
-      .collection("_panelSessions")
-      .doc(uid)
-      .set({
-        panel: "admin",
-        ownerId: owner.id,
-        actorId: actor.id,
-        actorName: claims.name,
-        actorType: actor.actorType,
-        ip: ipOf(request),
-        location: locationOf(request),
-        device: deviceOf(request),
-        createdAt: now,
-        lastSeenAt: now,
-        expiresAt,
-        revoked: false,
+const deviceOptions={region:REGION,cors:true,secrets:[DEVICE_GATE_KEY]};
+const deviceCall=payload=>deviceGate.gateway(ADMIN_DEVICE_WORKER_URL.value(),DEVICE_GATE_KEY.value(),payload);
+
+async function retireDeviceSession(uid,owner) {
+  if(!/^panel_[a-f0-9]{48}$/.test(uid)) throw new HttpsError("invalid-argument","Invalid session.");
+  const ref=db.collection("_panelSessions").doc(uid);
+  const snap=await ref.get();
+  if(snap.exists) {
+    if(snap.data().ownerId!==owner || snap.data().panel!=="admin")
+      throw new HttpsError("permission-denied","Invalid session owner.");
+    await ref.delete();
+  }
+  try { await getAuth().revokeRefreshTokens(uid); }
+  catch(e) { if(e.code!=="auth/user-not-found") throw new HttpsError("unavailable","Retry device sign-out."); }
+}
+// One-time cutover on a Master's first approved login in this browser.
+// Project only session metadata. Skip expired sessions and other panels.
+async function closeUnapprovedSessions(ownerId) {
+  const active=await db.collection("_panelSessions").where("expiresAt",">",Timestamp.now())
+    .select("panel","ownerId","adminDevice","revoked").get();
+  const old=active.docs.filter(doc=>{
+    const s=doc.data();
+    return s.ownerId===ownerId && s.panel==="admin" && !s.adminDevice && !s.revoked &&
+      /^panel_[a-f0-9]{48}$/.test(doc.id);
+  });
+  for(let i=0;i<old.length;i+=8) {
+    await Promise.all(old.slice(i,i+8).map(doc=>retireDeviceSession(doc.id,ownerId)));
+  }
+}
+function deviceSession(request,data) {
+  return {owner:data.ownerId,actor:data.actorId,device:data.adminDevice,
+    uid:request.auth.uid,role:request.auth.token.role};
+}
+async function masterDevice(request) {
+  const {data}=await requireMasterAdmin(request);
+  if(data.actorId!==data.ownerId || data.actorType!=="owner")
+    throw new HttpsError("permission-denied","Master Admin required.");
+  return deviceSession(request,data);
+}
+
+exports.panelCreateSessionFromTwoFactor = onCall(deviceOptions, async request=>{
+  const challengeId=String(request.data?.challengeId||""),ticket=String(request.data?.loginTicket||"");
+  const actorId=String(request.data?.actorId||""),password=String(request.data?.password||"");
+  if(!/^[a-f0-9]{48}$/.test(challengeId)||!/^[a-f0-9]{64}$/.test(ticket)||!actorId||actorId.includes("/"))
+    throw new HttpsError("invalid-argument","Invalid sign-in request.");
+  await rateLimit("admin_password_ip",ipOf(request),20,600000);
+  const {ref,data}=await readTicket(challengeId,ticket);
+  const device=deviceGate.verifyProof(request.data?.proof,["login",challengeId,ticket,actorId]);
+  const owner=await ownerForId(data.ownerId),actor=await actorFor(owner,actorId);
+  if(actor.id!==actorId) throw new HttpsError("permission-denied","Invalid account.");
+  const configured=await verifyOrCreatePassword(owner.id,actor.id,password,false,true);
+  await db.runTransaction(async tx=>{
+    const current=(await tx.get(ref)).data();
+    if(!current?.verified || current.used || current.ticketHash!==hash(ticket) ||
+        current.ticketExpiresAt.toMillis()<=Date.now()) throw new HttpsError("unauthenticated","Login expired.");
+    tx.update(ref,{used:true,ticketHash:FieldValue.delete()});
+  });
+  const name=cleanText(actor.name||"Admin",80),role=actor.role||"Admin";
+  const identity={owner:owner.id,actor:actor.id,device,name,role,label:deviceOf(request).label};
+  const uid="panel_"+crypto.randomBytes(24).toString("hex");
+  const expires=Date.now()+SESSION_MS;
+  const claims={panel:"admin",actorType:actor.actorType,adminId:actor.id,ownerAdminId:owner.id,
+    name,role,adminDevice:device,sessionExpiresAt:expires,
+    tabs:actor.actorType==="owner"?OWNER_TABS:safeTabs(actor.assigntab)};
+  return deviceGate.startDevice({
+    identity,call:deviceCall,retire:id=>retireDeviceSession(id,owner.id),
+    prepare:async row=>{
+      if(!configured) await verifyOrCreatePassword(owner.id,actor.id,password,true);
+      if(actor.actorType==="owner" && !row.online) await closeUnapprovedSessions(owner.id);
+    },
+    activate:async()=>{
+      const now=Timestamp.now();
+      await db.collection("_panelSessions").doc(uid).create({
+        panel:"admin",ownerId:owner.id,actorId:actor.id,actorName:name,actorType:actor.actorType,
+        adminDevice:device,createdAt:now,lastSeenAt:now,expiresAt:Timestamp.fromMillis(expires),revoked:false
       });
-    return {
-      token: await getAuth().createCustomToken(uid, claims),
-      expiresAt: expiresAt.toMillis(),
-      loginAlert: previous,
-    };
-  },
-);
-exports.panelSessionStatus = onCall(
-  { region: REGION, cors: true },
-  async (request) => {
-    const { ref, data } = await requireSession(request);
-    await ref.update({ lastSeenAt: FieldValue.serverTimestamp() });
-    return { valid: true, expiresAt: data.expiresAt.toMillis() };
-  },
-);
-exports.panelUnlockSession = onCall(
-  { region: REGION, cors: true },
-  async (request) => {
-    const { ref, data } = await requireSession(request);
-    await rateLimit(
-      "admin_unlock",
-      `${request.auth.uid}:${ipOf(request)}`,
-      10,
-      900000,
-    );
-    await verifyOrCreatePassword(
-      data.ownerId,
-      data.actorId,
-      String(request.data?.password || ""),
-      false,
-    );
-    await ref.update({
-      lastSeenAt: FieldValue.serverTimestamp(),
-      lastUnlockAt: FieldValue.serverTimestamp(),
-    });
-    return { ok: true };
-  },
-);
-exports.panelListSessions = onCall(
-  { region: REGION, cors: true },
-  async (request) => {
-    const { data } = await requireSession(request);
-    const cursor = request.data?.cursor;
-    if (cursor != null && !validSessionCursor(cursor)) throw new HttpsError("invalid-argument", "Invalid session page.");
-    const all = request.auth.token.actorType === "owner";
-    const page = await sessionPage(db, { ownerId: data.ownerId, actorId: all ? null : data.actorId, cursor, Timestamp, FieldPath });
-    return {
-      currentSessionId: request.auth.uid,
-      sessions: page.documents.map(sessionPublic),
-      nextCursor: page.nextCursor,
-    };
-  },
-);
-exports.panelRevokeSession = onCall(
-  { region: REGION, cors: true },
-  async (request) => {
-    const { data } = await requireSession(request),
-      id = String(request.data?.sessionId || "");
-    const target = await db.collection("_panelSessions").doc(id).get();
-    if (
-      !target.exists ||
-      target.data().ownerId !== data.ownerId ||
-      (request.auth.token.actorType !== "owner" &&
-        target.data().actorId !== data.actorId)
-    )
-      throw new HttpsError("permission-denied", "Not authorised.");
-    await target.ref.update({
-      revoked: true,
-      revokedAt: FieldValue.serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(0),
-    });
-    try {
-      await getAuth().revokeRefreshTokens(id);
-    } catch {
-      /* session denial is immediate */
-    }
-    return { ok: true, current: id === request.auth.uid };
-  },
-);
-exports.panelLogout = onCall(
-  { region: REGION, cors: true },
-  async (request) => {
-    if (!request.auth?.uid)
-      throw new HttpsError("unauthenticated", "Not signed in.");
-    await db.collection("_panelSessions").doc(request.auth.uid).delete();
-    try {
-      await getAuth().revokeRefreshTokens(request.auth.uid);
-    } catch {
-      /* deleted session denies access */
-    }
-    return { ok: true };
-  },
-);
+      return {uid,expires};
+    },
+    issue:()=>getAuth().createCustomToken(uid,claims),
+  });
+});
+
+exports.panelSessionStatus=onCall({region:REGION,cors:true},async request=>{
+  const {data}=await requireSession(request);
+  return {valid:true,expiresAt:data.expiresAt.toMillis(),deviceWorker:ADMIN_DEVICE_WORKER_URL.value()};
+});
+exports.panelUnlockSession=onCall({region:REGION,cors:true},async request=>{
+  const {data}=await requireSession(request);
+  await rateLimit("admin_unlock",request.auth.uid+":"+ipOf(request),10,900000);
+  deviceGate.verifyProof(request.data?.proof,["unlock",request.auth.uid],data.adminDevice);
+  await verifyOrCreatePassword(data.ownerId,data.actorId,String(request.data?.password||""),false);
+  return {ok:true};
+});
+exports.panelListSessions=onCall(deviceOptions,async request=>{
+  const actor=await masterDevice(request);
+  return deviceCall({...actor,op:"list",filter:request.data?.filter||"",before:request.data?.before??null});
+});
+exports.panelRevokeSession=onCall(deviceOptions,async request=>{
+  const actor=await masterDevice(request);
+  const {action,id,revision}=request.data||{};
+  if(!Number.isSafeInteger(id)||!Number.isSafeInteger(revision)||!["allowed","denied","logout"].includes(action))
+    throw new HttpsError("invalid-argument","Invalid device decision.");
+  const change={...actor,id,revision,action};
+  const target=await deviceCall({...change,op:"inspect"});
+  // Revoke first. A concurrent login increments revision and requires fresh review.
+  if(target.uid) await retireDeviceSession(target.uid,actor.owner);
+  return deviceCall({...change,op:"change"});
+});
+exports.panelLogout=onCall(deviceOptions,async request=>{
+  if(request.auth?.token?.panel!=="admin") throw new HttpsError("unauthenticated","Not signed in.");
+  const uid=request.auth.uid,claims=request.auth.token;
+  await retireDeviceSession(uid,claims.ownerAdminId);
+  if(claims.adminDevice) await deviceCall({op:"end",owner:claims.ownerAdminId,
+    actor:claims.adminId,device:claims.adminDevice,uid}).catch(()=>null);
+  return {ok:true};
+});
 exports.purgeLegacyPanelSecrets = onCall(
   { region: REGION, cors: true },
   async (request) => {

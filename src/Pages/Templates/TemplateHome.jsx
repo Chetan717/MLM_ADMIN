@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router";
@@ -289,7 +288,6 @@ export default function TemplateHome() {
         batch.update(doc(db, COLLECTIONS.MLMTEMPLATE, id), { templateAccess: access, updatedAt: serverTimestamp() });
       }
       await batch.commit();
-      trackActivity("access", "templates", access, group.length);
       rememberTemplateAccess(uid, group, access);
       onCommitted(group);
     }
@@ -307,7 +305,6 @@ export default function TemplateHome() {
     a.download = `templates_${tag}_${date}.json`;
     document.body.appendChild(a);
     a.click();
-    trackActivity("export", "templates");
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   }, [shownTemplates, activeTab]);
@@ -318,7 +315,6 @@ export default function TemplateHome() {
 
   const handleTabChange = useCallback((tab) => {
     setActiveTab(tab);
-    trackActivity("select", "templates", tab);
   }, []);
 
   const handleSelect = useCallback((tpl) => setSelectedTemplate(tpl), []);
@@ -354,7 +350,6 @@ export default function TemplateHome() {
     setCdnStatus(null);
     try {
       const result = await httpsCallable(functions, "panelRebuildTemplateCatalog", { timeout: 15 * 60 * 1000 })({});
-      trackActivity("catalog", "templates");
       setCdnStatus({
         type: "ok",
         text: `CDN catalog synced: ${result.data?.published ?? 0} active templates.`,

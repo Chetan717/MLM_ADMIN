@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import { marketingAction } from "../../Utils/marketingManagement";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -44,7 +43,6 @@ function CouponForm({ coupon, members, onSaved, onCancel }) {
         marketingPercentage: percentage,
         active: form.active,
       });
-      trackActivity("coupon", "marketing");
       await onSaved(coupon ? "Coupon updated." : "Coupon created.");
     } catch (error) { setErrors({ form: messageOf(error) }); } finally { setSaving(false); }
   };
@@ -85,8 +83,7 @@ export default function CouponCodeManager() {
   const remove = coupon => {
     if (!window.confirm(`Delete ${coupon.code}? Coupons with sales history must be deactivated instead.`)) return;
     requestDelete(async () => {
-      try { await marketingAction("panelDeleteMarketingCoupon", { couponId: coupon.id });
-            trackActivity("couponDelete", "marketing"); setStatus({ type: "ok", text: "Coupon deleted." }); await load(); }
+      try { await marketingAction("panelDeleteMarketingCoupon", { couponId: coupon.id }); setStatus({ type: "ok", text: "Coupon deleted." }); await load(); }
       catch (error) { setStatus({ type: "error", text: messageOf(error) }); }
     });
   };

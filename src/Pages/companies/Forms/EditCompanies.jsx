@@ -1,4 +1,3 @@
-import { trackActivity } from "../../../Utils/adminActivity.js";
 
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import { notifyAdminTabUpdates } from "../../../Utils/adminTabUpdates.js";
@@ -490,7 +489,6 @@ export default function EditCompanies() {
         trainings:  form.trainings.filter((t) => t.trainingname.trim() || t.images.some((i) => i.url.trim())).map(({ id: _id, ...t }) => ({ trainingname: t.trainingname.trim(), trainingimages: t.images.filter((i) => i.url.trim()).map((i) => i.url) })),
         meetings:   form.meetings.filter((m) => m.meetingname.trim() || m.images.some((i) => i.url.trim())).map(({ id: _id, ...m }) => ({ meetingname: m.meetingname.trim(), meetingimages: m.images.filter((i) => i.url.trim()).map((i) => i.url) })),
       } });
-      trackActivity("update", "companies", form.name);
       setSuccess(true);
       notifyAdminTabUpdates('companies');
       setTimeout(() => navigate("/companies"), 1200);
@@ -506,7 +504,6 @@ export default function EditCompanies() {
       try {
         if (deleteRequestId) await httpsCallable(functions, "panelFinalizeApprovedDelete")({ requestId: deleteRequestId });
         else await deleteDoc(doc(db, "mlmcomp", id));
-             trackActivity("remove", "companies");
         notifyAdminTabUpdates('companies');
         navigate("/companies");
       }

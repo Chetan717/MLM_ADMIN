@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import { useState, useCallback } from "react";
 import { useNavigate } from "react-router";
 import { collection, getDocs, deleteDoc, doc } from "firebase/firestore";
@@ -50,7 +49,6 @@ export default function CompaniesHome() {
       setDeletingId(id);
       try {
         await deleteDoc(doc(db, "mlmcomp", id));
-        trackActivity("remove", "companies");
         setCompanies((prev) => prev.filter((c) => c.id !== id));
       } catch (err) {
         console.error(err);

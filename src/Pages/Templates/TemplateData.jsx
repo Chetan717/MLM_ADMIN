@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import * as XLSX from "xlsx";
@@ -351,7 +350,6 @@ function generateWorkbook(allTemplates, companies, qualityDocs, filterCompany, s
   // ── Write ──────────────────────────────────────────────────────────────
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   XLSX.writeFile(wb, `TEMPLATE_WORK_DATA_${date}.xlsx`);
-  trackActivity("export", "templatedata");
 }
 
 // ══════════════════════════════════════════════════════════════════════════

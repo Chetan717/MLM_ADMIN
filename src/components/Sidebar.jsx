@@ -1,3 +1,4 @@
+import {isMaster} from "../Utils/securityDevice";
 import {
   Dots9,
   LogoMicrosoftOffice,
@@ -49,8 +50,6 @@ const ExpenseIcon = () => <svg className="w-5 h-5" fill="none" viewBox="0 0 24 2
 const TEMPLATE_TAB_IDS = ["templates", "templates_operation", "templates_quality", "templates_delete"];
 
 // ── All possible nav items ─────────────────────────────────────────────────
-import { canViewActivity } from "../Utils/adminActivity.js";
-
 const ALL_NAV_ITEMS = [
   { icon: Dots9,              label: "Dashboard",              id: "dashboard",       link: "/" },
   { icon: LogoMicrosoftOffice,label: "Companies",              id: "companies",       link: "/companies" },
@@ -71,7 +70,7 @@ const ALL_NAV_ITEMS = [
   { iconComponent: TaskIcon,     label: "Task Management",     id: "taskmanagement", link: "/taskmanagement" },
   { iconComponent: BellIcon,     label: "App Notifications",   id: "notifications", link: "/notifications" },
   { iconComponent: DeleteRequestIcon, label: "Delete Requests", id: "delete_requests", link: "/delete-requests", ownerOnly: true },
-  { iconComponent: ReportIcon,   label: "Activity Log", id: "activity", link: "/activity", ownerOnly: true },
+  { iconComponent: ShieldIcon, label: "Login Activity", id: "security", link: "/security", ownerOnly: true },
   { iconComponent: ShieldIcon,   label: "Admin Management",    id: "adminmanagement", link: "/adminmanagement" },
 ];
 
@@ -85,7 +84,7 @@ function getAdminUser() {
 
 function getVisibleNavItems(admin) {
   if (!admin || !admin.role) return [];
-  if (admin.role === "Master Admin") return ALL_NAV_ITEMS.filter(item => item.id !== "activity" || canViewActivity(admin));
+  if (admin.role === "Master Admin") return ALL_NAV_ITEMS.filter(item => item.id !== "security" || isMaster(admin));
   const assigned = Array.isArray(admin.assigntab) ? admin.assigntab : [];
 
   return ALL_NAV_ITEMS.filter(item => {

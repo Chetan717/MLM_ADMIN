@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import { useEffect, useRef, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../../Firebase";
@@ -22,7 +21,6 @@ export function RepairCredits({purchaseId,onDone}) {
     setBusy(true);
     try {
       await repairCredit({purchaseId,credits:Number(credits),evidence:evidence.trim()});
-      trackActivity("repair", "payments");
       setMessage("Original credit allowance restored.");
       await onDone();
     } catch (err) { setMessage(err.message || "Credit repair failed."); }

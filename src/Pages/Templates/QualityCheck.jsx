@@ -1,4 +1,3 @@
-import { trackActivity } from "../../Utils/adminActivity.js";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { doc, getDoc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { rememberAdminRow } from "../../Utils/adminTemplateReads";
@@ -251,7 +250,6 @@ export default function QualityCheck({ template, onClose }) {
       batch.set(doc(db, COLLECTIONS.TEMPLATEQUALITY, templateId), qualityRecord);
       batch.set(doc(db, COLLECTIONS.TEMPLATEQUALITY, subtypeDocId), subtypeRecord);
       await batch.commit();
-      trackActivity("qc", "templates", template?.SelectType);
       rememberAdminRow(COLLECTIONS.TEMPLATEQUALITY, templateId, { ...qualityRecord, updatedAt: new Date() });
       rememberAdminRow(COLLECTIONS.TEMPLATEQUALITY, subtypeDocId, { ...subtypeRecord, updatedAt: new Date() });
       setSaved(true);

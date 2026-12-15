@@ -1,4 +1,4 @@
-import { activity } from "./activity.js";
+import { hasDevice, internalDevice, pulse } from "./devices.js";
 const roles={master_admin:'Master Admin',admin:'Admin',developer:'Developer',template_uploader:'Template Uploader',designer:'Designer'};
 const roleKey=v=>({masteradmin:'master_admin',admin:'admin',developer:'developer',devloper:'developer',templateuploader:'template_uploader',designer:'designer'})[String(v||'').toLowerCase().replace(/[^a-z]/g,'')]||'';
 const statuses=['Initiated','Working','Pending','Completed'];
@@ -15,7 +15,8 @@ async function actor(req,env){
  const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
  if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,decode(p[2]),new TextEncoder().encode(p[0]+'.'+p[1])))fail(401,'Invalid token');
  const now=Date.now()/1000;if(c.aud!==env.FIREBASE_PROJECT_ID||c.iss!==`https://securetoken.google.com/${env.FIREBASE_PROJECT_ID}`||!c.sub||!(c.exp>now)||!(c.iat<=now+60)||!(c.auth_time<=now+60)||(c.sessionExpiresAt&&c.sessionExpiresAt<Date.now()))fail(401,'Expired or invalid session');
- if(new URL(req.url).pathname==='/activity')return {activityClaims:c};
+ if(new URL(req.url).pathname==='/devices/pulse')return {presence:c};
+ if(c.panel==='admin'&&!await hasDevice(env.DB,c))fail(403,'Approved device required');
  const role=roleKey(c.role),tabs=Array.isArray(c.tabs)?c.tabs:[];
  if(c.panel==='admin'&&c.adminId&&role&&(role==='master_admin'||tabs.includes('taskmanagement')))return {panel:'admin',role,uid:c.sub,id:'admin:'+c.adminId,name:c.name||'Admin',team:''};
  if(c.panel==='marketing'&&c.mteamId&&(c.actorType==='owner'||tabs.includes('taskmanagement')))return {panel:'marketing',uid:c.sub,id:'marketing:'+c.mteamId+':'+(c.subUserId||'owner'),name:c.name||'Marketing',team:c.mteamId,mobile:c.mobile||''};
@@ -29,7 +30,7 @@ function fields(p,old={}){const d={...old};for(const k of ['name','description',
 async function list(env,a){const [sql,...args]=scope(a);const {results}=await env.DB.prepare('SELECT tasks.*, (SELECT COUNT(*) FROM attachments WHERE task=tasks.id) AS file_count FROM tasks WHERE '+sql+' ORDER BY created DESC LIMIT 5000').bind(...args).all();return results.map(t=>({...JSON.parse(t.data),id:t.id,createdByUid:t.creator===a.id?a.uid:JSON.parse(t.data).createdByUid,attachmentCount:t.file_count,canUploadFiles:t.creator===a.id||t.creator===a.uid,canReadFiles:assigned(a,t)||t.creator===a.id||t.creator===a.uid}));}
 const mimeOk=(m)=>['image/jpeg','image/png','image/webp','image/gif','video/mp4','video/webm','video/quicktime','application/pdf'].includes(m);
 async function route(req,env,a){const u=new URL(req.url),p=u.pathname.split('/').filter(Boolean),method=req.method;
- if(a.activityClaims)return activity(req,env,a.activityClaims);
+ if(a.presence)return pulse(req,env.DB,a.presence);
  if(p[0]==='notifications'){
   if(a.panel!=='admin')return json({items:[]});
   if(method==='GET'){const {results}=await env.DB.prepare('SELECT t.id,t.event,t.data FROM tasks t LEFT JOIN seen s ON s.task=t.id AND s.actor=? WHERE t.role=? AND (s.event IS NULL OR s.event<>t.event) ORDER BY t.created DESC LIMIT 50').bind(a.id,a.role).all();return json({items:results.map(t=>({id:t.id,event:t.event,name:JSON.parse(t.data).name}))});}
@@ -51,4 +52,8 @@ async function route(req,env,a){const u=new URL(req.url),p=u.pathname.split('/')
  }
  fail(404,'Not found');
 }
-export default {async fetch(req,env){const origin=req.headers.get('Origin');const permitted=(env.WEB_ORIGINS||'').split(',').map(s=>s.trim());const headers={'Vary':'Origin','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-File-Name,X-Entry-Id','Cache-Control':'no-store'};if(origin&&permitted.includes(origin))headers['Access-Control-Allow-Origin']=origin;else if(origin)return json({error:'Origin denied'},403);let res;try{res=req.method==='OPTIONS'?new Response(null,{status:204}):await route(req,env,await actor(req,env));}catch(e){res=json({error:e.status?e.message:'Internal error'},e.status||500);if(!e.status)console.error(e);}const out=new Response(res.body,res);for(const [k,v] of Object.entries(headers))out.headers.set(k,v);return out;}};
+export default {async fetch(req,env){const origin=req.headers.get('Origin');const permitted=(env.WEB_ORIGINS||'').split(',').map(s=>s.trim());const headers={'Vary':'Origin','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-File-Name,X-Entry-Id','Cache-Control':'no-store'};if(origin&&permitted.includes(origin))headers['Access-Control-Allow-Origin']=origin;else if(origin)return json({error:'Origin denied'},403);let res;try{
+ const path=new URL(req.url).pathname;
+ if(path==='/activity')res=json({error:'Disabled'},410);
+ else if(path==='/internal/device')res=await internalDevice(req,env);
+ else res=req.method==='OPTIONS'?new Response(null,{status:204}):await route(req,env,await actor(req,env));}catch(e){res=json({error:e.status?e.message:'Internal error'},e.status||500);if(!e.status)console.error(e);}const out=new Response(res.body,res);for(const [k,v] of Object.entries(headers))out.headers.set(k,v);return out;}};

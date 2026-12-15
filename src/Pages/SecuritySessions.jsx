@@ -1,50 +1,107 @@
-import { trackActivity } from "../Utils/adminActivity.js";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { httpsCallable } from "firebase/functions";
-import { functions } from "../../Firebase";
-import { useAdminAuth } from "../Auth/AdminAuthContext";
-const when = value => value ? new Date(value).toLocaleString() : "—";
+import {useCallback,useEffect,useRef,useState} from "react";
+import {httpsCallable} from "firebase/functions";
+import {functions} from "../../Firebase";
+import "./DeviceAccess.css";
+
+const format=new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:true});
+const show=value=>value ? format.format(value) : "—";
+const filters=[["","All devices"],["pending","Pending"],["allowed","Allowed"],["denied","Denied"]];
+const actions={allowed:"Allow",denied:"Deny",logout:"Sign out"};
+const desc={
+  allowed:"The next sign-in will require a fresh email OTP and password.",
+  denied:"This ends any active session and blocks future sign-ins until you allow this device again.",
+  logout:"This signs the device out. Its approval stays in place."
+};
 
 export default function SecuritySessions() {
-  const { logout } = useAdminAuth();
-  const [rows, setRows] = useState([]), [current, setCurrent] = useState("");
-  const [cursor, setCursor] = useState(null), [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false), [error, setError] = useState("");
-  const revision = useRef(0);
-  const load = useCallback(async (nextCursor = null) => {
-    const version = ++revision.current;
-    if (nextCursor) setLoadingMore(true); else { setLoading(true); setCursor(null); }
-    setError("");
+  const [filter,setFilter]=useState(""),[history,setHistory]=useState([]),[index,setIndex]=useState(0);
+  const [busy,setBusy]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState("");
+  const [choice,setChoice]=useState(null),[message,setMessage]=useState("");
+  const request=useRef(0),dialog=useRef(null);
+  const page=history[index];
+  const load=useCallback(async (selected,before=null)=>{
+    const version=++request.current;
+    setError("");setBusy(true);
+    if(!before) {setHistory([]);setIndex(0);}
     try {
-      const result = await httpsCallable(functions, "panelListSessions")({ cursor: nextCursor });
-      if (version !== revision.current) return;
-      setRows(previous => nextCursor
-        ? [...new Map([...previous, ...(result.data.sessions || [])].map(row => [row.id, row])).values()]
-        : result.data.sessions || []);
-      setCurrent(result.data.currentSessionId || "");
-      setCursor(result.data.nextCursor || null);
-    } catch { if (version === revision.current) setError("Session activity load नहीं हुई।"); }
-    finally { if (version === revision.current) { setLoading(false); setLoadingMore(false); } }
-  }, []);
-  useEffect(() => { void load(); return () => { revision.current += 1; }; }, [load]);
-  const revoke = async id => {
-    if (!confirm("इस session को logout करना है?")) return;
+      const {data}=await httpsCallable(functions,"panelListSessions")({filter:selected,before});
+      if(version!==request.current)return;
+      setHistory(old=>before?[...old,data]:[data]);
+      if(before)setIndex(i=>i+1);
+    } catch {
+      if(version===request.current)setError("Could not load devices. Check your connection and refresh.");
+    } finally {if(version===request.current)setBusy(false);}
+  },[]);
+  useEffect(()=>{
+    const timer=setTimeout(()=>void load(filter),0);
+    return ()=>{clearTimeout(timer);request.current++;};
+  },[filter,load]);
+  function choose(item,action) {
+    setChoice({item,action});setMessage("");setError("");
+    dialog.current.showModal();
+  }
+  async function confirm() {
+    if(saving || !choice)return;
+    const {item,action}=choice;
+    setSaving(true);
     try {
-      const result = await httpsCallable(functions, "panelRevokeSession")({ sessionId: id });
-      trackActivity("revoke", "security");
-      if (result.data.current) { await logout(); location.href = "/login"; } else await load();
-    } catch { setError("Session logout नहीं हुआ। दोबारा कोशिश करें।"); }
-  };
-  return <div className="p-5 md:p-8 max-w-6xl mx-auto">
-    <div className="flex justify-between gap-3 items-center mb-6"><div><h1 className="text-2xl font-bold">Login Activity</h1><p className="text-sm text-gray-500">Owner को अपने और sub-users के सभी devices दिखते हैं।</p></div>
-      <button disabled={loading || loadingMore} onClick={() => load()} className="px-4 py-2 rounded-xl bg-violet-600 text-white">Refresh</button></div>
-    {error && <p className="text-red-600">{error}</p>}
-    {loading ? <p>Loading…</p> : <div className="grid gap-3">{rows.map(session => <div key={session.id} className="bg-white dark:bg-gray-900 border dark:border-gray-800 rounded-2xl p-4 grid md:grid-cols-[1.2fr_1fr_1fr_auto] gap-3 items-center">
-      <div><b>{session.actorName || "User"} {session.id === current && <span className="text-xs text-green-600">(This device)</span>}</b><p className="text-sm text-gray-500">{session.device?.label || "Unknown device"}</p></div>
-      <div className="text-sm"><p>IP: {session.ip || "Unavailable"}</p><p>{session.location || "Location unavailable"}</p></div>
-      <div className="text-sm text-gray-500"><p>Login: {when(session.createdAt)}</p><p>Last active: {when(session.lastSeenAt)}</p><p>Expires: {when(session.expiresAt)}</p></div>
-      <button disabled={session.revoked} onClick={() => revoke(session.id)} className="px-3 py-2 rounded-xl border border-red-300 text-red-600 disabled:opacity-40">{session.revoked ? "Logged out" : "Logout device"}</button>
-    </div>)}</div>}
-    {!loading && cursor && <button disabled={loadingMore} onClick={() => load(cursor)} className="mt-4 px-4 py-2 rounded-xl bg-violet-600 text-white">{loadingMore ? "Loading…" : "Load older sessions"}</button>}
-  </div>;
+      await httpsCallable(functions,"panelRevokeSession")({id:item.id,revision:item.revision,action});
+      setMessage(item.name+" · "+(action==="logout"?"Signed out":action==="allowed"?"Device allowed":"Device denied"));
+      await load(filter);
+    } catch {
+      setError("Access could not be confirmed. Refresh and check the device before retrying.");
+    } finally {setSaving(false);dialog.current.close();setChoice(null);}
+  }
+  function next() {
+    if(history[index+1])setIndex(index+1);
+    else if(page?.next)void load(filter,page.next);
+  }
+  return <main className="devices">
+    <header><div><h1>Login Activity</h1>
+      <p>Review each browser once. Match the Device ID with the person requesting access.</p></div>
+      <button disabled={busy||saving} onClick={()=>{setMessage("");void load(filter);}}>↻ Refresh</button>
+    </header>
+    <section className="dv-sheet">
+      <div className="dv-filters">{filters.map(([key,label])=>
+        <button key={key} disabled={saving} aria-pressed={filter===key} onClick={()=>{setMessage("");setFilter(key);}}>{label}</button>)}</div>
+      {error && <p role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
+      <div aria-busy={busy}>
+        {page?.items.map(d=><article key={d.id}>
+          <div className="dv-who">
+            <h2>{d.name}{d.current && <span> This browser</span>}</h2>
+            <p>{d.role} · {d.label}</p>
+            <small>Device ID</small><code>{d.device}</code>
+          </div>
+          <div className="dv-times">
+            <div><strong data-state={d.access}>{d.access}</strong>
+              {d.access==="allowed" && <b className={d.live?"dv-live":""}>● {d.live?"Online":"Offline"}</b>}</div>
+            {d.online ? <>
+              <p>{d.live?"Online since":"Last online"} <time>{show(d.online)}</time></p>
+              <p>Last offline <time>{show(d.offline)}</time></p>
+            </> : <p>Requested <time>{show(d.requested)}</time></p>}
+          </div>
+          <div className="dv-actions">
+            {d.current ? <small>Manage from another approved device</small> :
+              Object.entries(actions).filter(([key])=>key==="logout"?d.access==="allowed"&&!!d.hasSession:key!==d.access)
+              .map(([key,label])=><button key={key} data-op={key} disabled={saving||busy} onClick={()=>choose(d,key)}>{label}</button>)}
+          </div>
+        </article>)}
+        {busy && <p role="status">Checking devices…</p>}
+        {!busy&&!error&&!page?.items.length && <p role="status">No devices in this view.</p>}
+      </div>
+      <footer><small>Page {index+1} · 5 per page</small><div>
+        <button disabled={!index||busy||saving} onClick={()=>{setError("");setIndex(index-1);}}>Previous</button>
+        <button disabled={!page?.next||busy||saving} onClick={next}>Next</button>
+      </div></footer>
+    </section>
+    <p>Times in IST · As of {show(page?.now)}. Refresh to check status. A silent browser appears offline after 3 minutes.</p>
+    <dialog ref={dialog} aria-labelledby="decision-title" onCancel={event=>{if(saving)event.preventDefault();}}>
+      {choice && <><h2 id="decision-title">{actions[choice.action]} this device?</h2>
+        <p>{choice.item.name} · {choice.item.label}</p><code>{choice.item.device}</code>
+        <p>{desc[choice.action]}</p>
+        <div className="dv-actions"><button disabled={saving} onClick={()=>dialog.current.close()}>Cancel</button>
+        <button disabled={saving} data-op={choice.action} onClick={confirm}>{saving?"Saving…":actions[choice.action]}</button></div></>}
+    </dialog>
+  </main>;
 }
