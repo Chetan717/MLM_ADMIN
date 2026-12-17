@@ -6,9 +6,6 @@ const {
   HttpsError,
 } = require("firebase-functions/v2/https");
 const {
-  normalizeNotificationImageUrl,
-  buildExpoPushMessage,
-  notificationPayloadError,
   notificationImageUploadError,
 } = require("./pushNotificationModel");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
@@ -169,17 +166,6 @@ const deviceOf = (request) => ({
 });
 const validExpoPushToken = (token) =>
   /^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/.test(token);
-const safeAppUrl = (value) => {
-  try {
-    const url = new URL(String(value || "/"), `${APP_ORIGIN}/`);
-    return url.protocol === "https:" && url.origin === APP_ORIGIN
-      ? url.toString()
-      : "";
-  } catch {
-    return "";
-  }
-};
-
 async function requireMasterAdmin(
   request,
   message = "Only Master Admin can perform this action.",
@@ -227,30 +213,29 @@ async function sendExpoMessages(messages) {
     );
   const tickets = [];
   for (let index = 0; index < messages.length; index += 100) {
-    const response = await fetch(EXPO_SEND_URL, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify(messages.slice(index, index + 100)),
-    });
+    let response;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      response = await fetch(EXPO_SEND_URL, {
+        method: "POST", signal: AbortSignal.timeout(12000),
+        headers: { "content-type": "application/json", authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify(messages.slice(index, index + 100)),
+      });
+      if (response.status !== 429 && response.status < 500) break;
+      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt));
+    }
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       console.error("push request failed", {
         status: response.status,
-        errors: result.errors || [],
+        code: result.errors?.[0]?.code,
       });
       throw new HttpsError(
         "unavailable",
         "Notification service is temporarily unavailable.",
       );
     }
-    tickets.push(
-      ...(Array.isArray(result.data) ? result.data : [result.data]).filter(
-        Boolean,
-      ),
-    );
+    const results = Array.isArray(result.data) ? result.data : [result.data];
+    for (let i = 0; i < Math.min(100, messages.length - index); i++) tickets.push(results[i] || null);
   }
   return tickets;
 }
@@ -3011,11 +2996,37 @@ exports.registerExpoPushToken = onRequest(
   },
 );
 
+const smartPush = require("./pushService").createPushService({
+  db, FieldValue, HttpsError, origin: APP_ORIGIN, projectId: EXPO_PROJECT_ID,
+  authenticatedMobile, rateLimit, hash, validExpo: validExpoPushToken,
+  readCatalogJson, catalogKey, templateQuery, serializeTemplate,
+  token: () => EXPO_ACCESS_TOKEN.value(), sendExpo: sendExpoMessages,
+  sendWeb: messages => require("firebase-admin/messaging").getMessaging().sendEach(messages),
+});
+exports.syncCustomerPushDevice = onCall({ region: REGION, cors: true }, smartPush.sync);
+exports.panelPushDesigns = onCall(
+  { region: REGION, cors: true, secrets: R2_FUNCTION_SECRETS },
+  async request => {
+    await requireAssignedAdminTab(request, "notifications", "Notification access is required.");
+    return smartPush.list(request.data || {});
+  },
+);
+exports.panelSavePushSchedule = onCall({ region: REGION, cors: true }, async request => {
+  await requireAssignedAdminTab(request, "notifications", "Notification access is required.");
+  await rateLimit("push_change", request.auth.uid, 80, 3600000);
+  return smartPush.save(request.data || {});
+});
+exports.sendDailyPushNotifications = onSchedule({
+  region: REGION, timeZone: "Asia/Kolkata", schedule: "* * * * *",
+  secrets: [EXPO_ACCESS_TOKEN, ...R2_FUNCTION_SECRETS], timeoutSeconds: 540,
+  memory: "512MiB", maxInstances: 1, concurrency: 1, retryCount: 0,
+}, () => smartPush.tick());
+
 exports.panelPushOverview = onCall(
   { region: REGION, cors: true },
   async (request) => {
     await requireAssignedAdminTab(request, "notifications", "Notification access is required.");
-    const [devices, campaigns] = await Promise.all([
+    const [devices, campaigns, config] = await Promise.all([
       db
         .collection("_expoPushDevices")
         .where("active", "==", true)
@@ -3026,8 +3037,10 @@ exports.panelPushOverview = onCall(
         .orderBy("createdAt", "desc")
         .limit(20)
         .get(),
+      smartPush.settings.get(),
     ]);
     return {
+      schedules: smartPush.visibleRules(config),
       deviceCount: devices.data().count,
       campaigns: campaigns.docs.map((doc) => ({
         id: doc.id,
@@ -3084,103 +3097,19 @@ exports.panelDeletePushCampaigns = onCall(
 );
 
 exports.panelSendPushNotification = onCall(
-  {
-    region: REGION,
-    cors: true,
-    secrets: [EXPO_ACCESS_TOKEN],
-  },
-  async (request) => {
+  { region: REGION, cors: true, secrets: [EXPO_ACCESS_TOKEN], timeoutSeconds: 540,
+    maxInstances: 1, concurrency: 1, memory: "512MiB" },
+  async request => {
     const { data: session } = await requireAssignedAdminTab(
-      request,
-      "notifications",
-      "Notification access is required.",
+      request, "notifications", "Notification access is required.",
     );
-
     await rateLimit("admin_push_send", request.auth.uid, 20, 60 * 60 * 1000);
-
-    const title = cleanText(request.data?.title, 100);
-    const body = cleanText(request.data?.body, 1000);
-    const url = safeAppUrl(request.data?.url);
-
-    let imageUrl;
-
-    try {
-      imageUrl = normalizeNotificationImageUrl(request.data?.imageUrl);
-    } catch (error) {
-      throw new HttpsError("invalid-argument", error.message);
-    }
-
-    if (!title || !body || !url) {
-      throw new HttpsError(
-        "invalid-argument",
-        "Enter a valid title, message and MLM LIVE page URL.",
-      );
-    }
-
-    const payloadError = notificationPayloadError({
-      title,
-      body,
-      url,
-      imageUrl,
-    });
-
-    if (payloadError) {
-      throw new HttpsError("invalid-argument", payloadError);
-    }
-
-    const snapshot = await db
-      .collection("_expoPushDevices")
-      .where("active", "==", true)
-      .limit(10000)
-      .get();
-
-    if (snapshot.empty) {
-      throw new HttpsError(
-        "failed-precondition",
-        "No app devices are registered yet.",
-      );
-    }
-
-    const messages = snapshot.docs
-      .filter((doc) => validExpoPushToken(doc.data().token))
-      .map((doc) =>
-        buildExpoPushMessage({
-          token: doc.data().token,
-          title,
-          body,
-          url,
-          imageUrl,
-        }),
-      );
-
-    const tickets = await sendExpoMessages(messages);
-
-    const accepted = tickets.filter((ticket) => ticket.status === "ok").length;
-
-    const rejected = tickets.length - accepted;
-
-    await db.collection("_pushCampaigns").add({
-      title,
-      body,
-      url,
-      ...(imageUrl ? { imageUrl } : {}),
-      targeted: messages.length,
-      accepted,
-      rejected,
-      createdAt: FieldValue.serverTimestamp(),
+    return smartPush.manual(request, {
       createdByUid: request.auth.uid,
-      createdByName:
-        request.auth.token.name || session.actorName || "Master Admin",
+      createdByName: request.auth.token.name || session.actorName || "Master Admin",
     });
-
-    return {
-      targeted: messages.length,
-      accepted,
-      rejected,
-    };
   },
 );
-
 
 // The calling media handler has already validated the admin session.
 async function requirePopupManager(token) {

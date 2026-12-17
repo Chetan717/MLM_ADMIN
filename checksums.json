@@ -1,0 +1,36 @@
+{
+  "Admin": {
+    "patch": "d01bf9a7d48fcdcb6b246dabfb81d553587535a1e2eae25fd1b0a71b893ad7e6",
+    "files": {
+      "functions/index.js": "601c11ba371e3c7cead8d1bbe9a7fe61f1609ea56775bc3adaed7600eac7172e",
+      "functions/pushAutomation.js": "97c578cc90a2cba2af57757a2e32231ded33fdc1e303cd776bc8186c1e30a04d",
+      "functions/pushDelivery.js": "d9202bc450c5c1ef0f305cc48f10df9544c3ee6d3896273e83e8fd63f121a897",
+      "functions/pushService.js": "aa379999758ef3c52c0cc67c63848018ee5e9a5661589739b8a54cf746557710",
+      "src/Pages/Notifications/PushComposer.jsx": "844a3e0d65d2bc32c3d3c35161a5beecba373aa518646241d15e220e3bea5019",
+      "src/Pages/Notifications/Notifications.jsx": "e58d653217abeae495ff85df525e166af01cd8a71373487cf3f52be2c184ecf0",
+      "src/Pages/Notifications/NotificationImageInput.jsx": "4da6de621e451afa6beeaf372b17d2b430896e9aa49fd455b8e21c7861d89c51",
+      "tests/smartPush.test.mjs": "020218a553fe82649eadb6ab89a0f2bf6ee2f65e2c0af1d091cb8c5608818945"
+    }
+  },
+  "WebApp": {
+    "patch": "8d6a0ffe170a2cd94cc8edd7915f4078d1e7f0f91ad7b480eea99bf2ce250dfc",
+    "files": {
+      "src/App.jsx": "71bb4ea15b9e4ff33ccad9c47e6d5d0e87050489d638b89775efbd903d53d2e6",
+      "src/pages/Profile/Myprofile.jsx": "ecf55dbd08240b94619ea3634bbde19937fe4be206373915e113fdcfe9c79f33",
+      "src/hooks/useSmartNotifications.js": "ad261933a75299e92eb908bf61c93c557711ffbf5789adde973cf4d9e4b55d56",
+      "src/services/pushDevice.js": "48e4c8e86675fcdd3ff8c88db050ef24eee9b979a58998ef4125704edb753827",
+      "src/utils/pushTarget.js": "71e3210f561a18388a97adf2352a064543da786093486ac6214ffcbc0d7b99e8",
+      "public/mlmlive-push-sw.js": "957bda2127a8a7b0141d264a8158e7f9d71e8d312a4291a50f5070bde72dad2e",
+      "tests/pushTarget.test.mjs": "71e19d8fa81c924d93af769bb2824d12517d093357edc6953b644b753dd0a925"
+    }
+  },
+  "Expo": {
+    "patch": "24d4bf304d423fd68d76d3911e8994895ff710b566c5a883b4ae5874976853a6",
+    "files": {
+      "comp/WebSheet.tsx": "8cef00f3d9dc51c842908397013333c8975c7e6cc3b192a71dfddd39df73bfe1",
+      "utils/push-device-bridge.ts": "154b34ee58339d531e923bb0a6a8a588ee8b9db96b32d86f0c6b8ff7334fe64b",
+      "plugins/notification-service/NotificationService.swift": "e75bceec69dfd337411dd34ab0099cbfb6dffe14e7f7c6a0190850bcddb45718",
+      "tests/push-device-bridge.test.ts": "91cc32eec94cb1a998420792411fa0ff4fe9640e1c797786296c8ee352599ed9"
+    }
+  }
+}

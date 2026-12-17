@@ -2,17 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../../Firebase";
 import { useAdminAuth } from "../../Auth/AdminAuthContext";
-import NotificationImageInput from "./NotificationImageInput";
-import { normalizeNotificationImageUrl } from "./notificationImage";
+import PushComposer from "./PushComposer";
 
-const EMPTY = {
-  title: "MLM LIVE",
-  body: "",
-  url: "/",
-  imageUrl: "",
-};
-
-const when = (value) => (value ? new Date(value).toLocaleString("en-IN") : "—");
+const when = (value) => (value ? new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST" : "—");
 
 const messageOf = (error) =>
   String(error?.message || "Request could not be completed.")
@@ -23,16 +15,13 @@ const messageOf = (error) =>
 export default function Notifications() {
   const { session } = useAdminAuth();
 
-  const [form, setForm] = useState(EMPTY);
   const [overview, setOverview] = useState({
     deviceCount: 0,
     campaigns: [],
   });
 
   const [selected, setSelected] = useState(() => new Set());
-  const [imageBusy, setImageBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [status, setStatus] = useState(null);
 
@@ -52,6 +41,7 @@ export default function Notifications() {
             ),
           ),
       );
+      return result.data;
     } catch (error) {
       setStatus({
         type: "error",
@@ -89,60 +79,6 @@ export default function Notifications() {
       </div>
     );
   }
-
-  const send = async (event) => {
-    event.preventDefault();
-
-    if (sending || imageBusy) return;
-
-    let imageUrl;
-
-    try {
-      imageUrl = normalizeNotificationImageUrl(form.imageUrl);
-    } catch (error) {
-      setStatus({
-        type: "error",
-        text: error.message,
-      });
-      return;
-    }
-
-    if (
-      !window.confirm(
-        `Send this notification to ${overview.deviceCount} registered devices?`,
-      )
-    ) {
-      return;
-    }
-
-    setSending(true);
-    setStatus(null);
-
-    try {
-      const result = await httpsCallable(
-        functions,
-        "panelSendPushNotification",
-      )({
-        ...form,
-        imageUrl,
-      });
-
-      setStatus({
-        type: "ok",
-        text: `${result.data.accepted} notifications were accepted by Expo.`,
-      });
-
-      setForm(EMPTY);
-      await load();
-    } catch (error) {
-      setStatus({
-        type: "error",
-        text: messageOf(error),
-      });
-    } finally {
-      setSending(false);
-    }
-  };
 
   const remove = async (clearAll) => {
     const count = clearAll ? overview.campaigns.length : selected.size;
@@ -214,99 +150,13 @@ export default function Notifications() {
         </p>
       </div>
 
+      {status && <p role="status" className={`mb-4 rounded-xl p-3 text-sm ${status.type === "ok" ?
+        "bg-green-50 text-green-900" : "bg-red-50 text-red-800"}`}>{status.text}</p>}
       <div className="grid gap-6 lg:grid-cols-[1fr_.95fr]">
-        <form
-          onSubmit={send}
-          className="space-y-4 rounded-2xl border bg-white p-5 dark:border-gray-800 dark:bg-gray-900"
-        >
-          <label className="block text-sm font-semibold">
-            Title
-            <input
-              className="mt-1 w-full rounded-xl border p-3 dark:border-gray-700 dark:bg-gray-950"
-              maxLength={100}
-              value={form.title}
-              onChange={(event) =>
-                setForm({
-                  ...form,
-                  title: event.target.value,
-                })
-              }
-              required
-            />
-          </label>
-
-          <label className="block text-sm font-semibold">
-            Message
-            <textarea
-              className="mt-1 min-h-32 w-full rounded-xl border p-3 dark:border-gray-700 dark:bg-gray-950"
-              maxLength={1000}
-              value={form.body}
-              onChange={(event) =>
-                setForm({
-                  ...form,
-                  body: event.target.value,
-                })
-              }
-              required
-            />
-            <span className="text-xs text-gray-400">
-              {form.body.length}/1000
-            </span>
-          </label>
-
-          <label className="block text-sm font-semibold">
-            App page path
-            <input
-              className="mt-1 w-full rounded-xl border p-3 dark:border-gray-700 dark:bg-gray-950"
-              value={form.url}
-              onChange={(event) =>
-                setForm({
-                  ...form,
-                  url: event.target.value,
-                })
-              }
-              placeholder="/dashboard"
-              required
-            />
-          </label>
-
-          <NotificationImageInput
-            value={form.imageUrl}
-            onChange={(imageUrl) =>
-              setForm((previous) => ({
-                ...previous,
-                imageUrl,
-              }))
-            }
-            disabled={sending}
-            onBusyChange={setImageBusy}
-          />
-
-          {status && (
-            <p
-              className={`rounded-xl p-3 text-sm ${
-                status.type === "ok"
-                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30"
-                  : "bg-red-50 text-red-700 dark:bg-red-950/30"
-              }`}
-            >
-              {status.text}
-            </p>
-          )}
-
-          <button
-            disabled={sending || imageBusy || !overview.deviceCount}
-            className="w-full rounded-xl bg-violet-600 py-3 font-semibold text-white disabled:opacity-50"
-          >
-            {sending
-              ? "Sending…"
-              : imageBusy
-                ? "Uploading image…"
-                : "Send Notification"}
-          </button>
-        </form>
-
-        <section>
+        <PushComposer overview={overview} reload={load} report={setStatus} loading={loading} />
+        <section className="min-w-0">
+          <button type="button" disabled={loading} onClick={load}
+            className="mb-3 text-sm font-semibold text-violet-600">Refresh status</button>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <input
@@ -378,7 +228,10 @@ export default function Notifications() {
                     )}
 
                     <p className="mt-2 text-xs text-gray-500">
-                      Accepted {item.accepted}/{item.targeted} · {item.url}
+                      {item.scheduleId ? "Daily · " + item.scheduledTime + " IST" : item.testOnly ? "Test" : "Manual"} · {item.designLabel || (item.url?.includes("pushTemplate") ? "Editor" : "Home")}
+                      <br />{item.status || "Accepted"} · {item.accepted}/{item.targeted} accepted
+                      {!!item.rejected && ` · ${item.rejected} rejected`}
+                      {!!item.unknown && ` · ${item.unknown} unconfirmed`}
                     </p>
                   </div>
                 </div>
