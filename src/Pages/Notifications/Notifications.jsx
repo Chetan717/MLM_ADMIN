@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { httpsCallable } from "firebase/functions";
+import WhatsAppAutomation from "./WhatsAppAutomation";
 import { functions } from "../../../Firebase";
 import { useAdminAuth } from "../../Auth/AdminAuthContext";
 import PushComposer from "./PushComposer";
@@ -144,6 +145,7 @@ export default function Notifications() {
     <div className="mx-auto max-w-6xl p-5 md:p-8">
       <div className="mb-6">
         <h1 className="text-2xl font-bold">App Notifications</h1>
+        <div className="mt-4">{session?.role === "Master Admin" && <WhatsAppAutomation />}</div>
 
         <p className="text-sm text-gray-500">
           Registered devices: <b>{loading ? "…" : overview.deviceCount}</b>

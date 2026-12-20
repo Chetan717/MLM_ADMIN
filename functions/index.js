@@ -3291,3 +3291,5 @@ exports.panelDeleteLeadUsers = onCall(
     requireMasterAdmin,
   }),
 );
+
+Object.assign(exports, require("./whatsapp")({ db, requireMasterAdmin, authenticatedMobile, rateLimit }));
