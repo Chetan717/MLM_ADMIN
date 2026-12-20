@@ -1,8 +1,5 @@
+import {alerts} from "../../Utils/cloudAlerts";
 import { useEffect, useMemo, useState } from "react";
-import { httpsCallable } from "firebase/functions";
-import { collection, getDocs } from "firebase/firestore";
-import { COLLECTIONS } from "../../collections";
-import { db, functions } from "../../../Firebase";
 import SearchableSelect from "../../components/SearchableSelect";
 import { GENERAL_SELECT_TYPES, MLM_SELECT_TYPES } from "../Templates/Constant";
 import NotificationImageInput from "./NotificationImageInput";
@@ -27,7 +24,7 @@ const same = (a, b) => a.template === b.template && a.graphic === b.graphic;
 const input = "mt-1 block w-full rounded-xl border bg-white px-3 py-2.5 text-sm font-normal dark:border-gray-700 dark:bg-gray-950";
 const action = "rounded-xl bg-violet-600 px-4 py-3 font-semibold text-white disabled:opacity-50";
 const muted = "text-xs leading-5 text-gray-500 dark:text-gray-400";
-const fetchDesigns = httpsCallable(functions, "panelPushDesigns");
+const fetchDesigns = alerts("panelPushDesigns");
 const cache = new Map();
 
 function DesignPicker({ value, patch, daily }) {
@@ -42,8 +39,8 @@ function DesignPicker({ value, patch, daily }) {
   useEffect(() => {
     if (mainType !== "MLM") return;
     let live = true;
-    getDocs(collection(db, COLLECTIONS.MLMCOMP)).then(result => {
-      if (live) setCompanies(result.docs.map(doc => ({ id: doc.id, name: doc.data().name || doc.id })));
+    alerts("panelPushCompanies")().then(result => {
+      if (live) setCompanies(result.data.items);
     }).catch(() => { if (live) setCompanies(null); });
     return () => { live = false; };
   }, [mainType, retry]);
@@ -180,13 +177,13 @@ export default function PushComposer({ overview, reload, report, loading }) {
       const data = { ...value, imageUrl: template || remove ? "" : normalizeNotificationImageUrl(value.imageUrl), requestId, remove };
       // Legacy broadcasts ignore testOnly. Fail closed on their URL validator during a mixed-version rollout.
       if (!daily && value.testOnly) data.url = "about:blank";
-      const result = (await httpsCallable(functions, fn, { timeout: 550000 })(data)).data;
+      const result = (await alerts(fn, { timeout: 550000 })(data)).data;
       const fresh = await reload();
       if (!daily && value.testOnly) setRequestId(unique());
       else edit(daily ? fresh?.schedules?.find(r => r.id === value.id) || fresh?.schedules?.find(r => r.id === "morning") || presets[0] : blank());
-      report({ type: daily || result.accepted ? "ok" : "error", text: daily ?
+      report({ type: daily || result.status==="Queued" || result.accepted ? "ok" : "error", text: daily ?
         remove ? "Schedule removed." : value.enabled ? "Daily schedule enabled at " + value.time + " IST." : "Schedule saved and paused." :
-        result.status + " · " + result.accepted + " of " + result.targeted + " accepted. Check recent notifications for details." });
+        result.status==="Queued" ? "Push queued. Reload recent notifications to check delivery." : result.status + " · " + result.accepted + " of " + result.targeted + " accepted. Check recent notifications for details." });
     } catch (e) { setError(e.message + " Check recent notifications before retrying."); }
     finally { setBusy(false); }
   };

@@ -5,11 +5,7 @@ const {
   onRequest,
   HttpsError,
 } = require("firebase-functions/v2/https");
-const {
-  notificationImageUploadError,
-} = require("./pushNotificationModel");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
-const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { createTemplateAssetCleanupQueue } = require("./templateAssetCleanupQueue");
 const deviceGate = require("./deviceGate");
 const { initializeApp } = require("firebase-admin/app");
@@ -52,7 +48,7 @@ const {
   keyFromPublicUrl: r2KeyFromPublicUrl,
 } = require("./r2");
 const { normalizeR2TemplateUrl } = require("./templateCdnUrls");
-const { annotateSubtypeDates, buildPopupFeed } = require("./popupCatalog");
+const { annotateSubtypeDates } = require("./popupCatalog");
 
 initializeApp();
 const db = getFirestore();
@@ -64,7 +60,6 @@ const scrypt = promisify(crypto.scrypt);
 const DEVICE_GATE_KEY = defineSecret("DEVICE_GATE_KEY");
 const ADMIN_DEVICE_WORKER_URL = defineString("ADMIN_DEVICE_WORKER_URL",{default:""});
 const EMAIL_PASS = defineSecret("EMAIL_PASS");
-const EXPO_ACCESS_TOKEN = defineSecret("EXPO_ACCESS_TOKEN");
 const R2_ACCOUNT_ID = defineSecret("R2_ACCOUNT_ID");
 const R2_ACCESS_KEY_ID = defineSecret("R2_ACCESS_KEY_ID");
 const R2_SECRET_ACCESS_KEY = defineSecret("R2_SECRET_ACCESS_KEY");
@@ -106,9 +101,6 @@ const OWNER_TABS = [
   "notifications",
   "templates_delete"
 ];
-const EXPO_PROJECT_ID = "555505c6-41df-486d-b225-4d9832044425";
-const APP_ORIGIN = "https://app.mlmlive.in";
-const EXPO_SEND_URL = "https://exp.host/--/api/v2/push/send";
 
 const hash = (value) =>
   crypto.createHash("sha256").update(String(value)).digest("hex");
@@ -164,8 +156,6 @@ const deviceOf = (request) => ({
   timezone: cleanText(request.data?.device?.timezone || "", 60),
   userAgent: cleanText(request.rawRequest?.headers?.["user-agent"] || "", 300),
 });
-const validExpoPushToken = (token) =>
-  /^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/.test(token);
 async function requireMasterAdmin(
   request,
   message = "Only Master Admin can perform this action.",
@@ -202,42 +192,6 @@ async function requireMarketingAdmin(request) {
     );
   }
   return session;
-}
-
-async function sendExpoMessages(messages) {
-  const accessToken = EXPO_ACCESS_TOKEN.value();
-  if (!accessToken)
-    throw new HttpsError(
-      "failed-precondition",
-      "Expo push service is not configured.",
-    );
-  const tickets = [];
-  for (let index = 0; index < messages.length; index += 100) {
-    let response;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      response = await fetch(EXPO_SEND_URL, {
-        method: "POST", signal: AbortSignal.timeout(12000),
-        headers: { "content-type": "application/json", authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify(messages.slice(index, index + 100)),
-      });
-      if (response.status !== 429 && response.status < 500) break;
-      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt));
-    }
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      console.error("push request failed", {
-        status: response.status,
-        code: result.errors?.[0]?.code,
-      });
-      throw new HttpsError(
-        "unavailable",
-        "Notification service is temporarily unavailable.",
-      );
-    }
-    const results = Array.isArray(result.data) ? result.data : [result.data];
-    for (let i = 0; i < Math.min(100, messages.length - index); i++) tickets.push(results[i] || null);
-  }
-  return tickets;
 }
 
 function strongPassword(password) {
@@ -671,33 +625,37 @@ async function canDeleteLegacyProfileKey(request, key) {
   return false;
 }
 
+const { scaleManifest } = require("./catalogScale.cjs");
+const catalogCpu = require("./catalogBridge.cjs");
 const TEMPLATE_CATALOG_LOCK_REF = db.collection("_systemLocks").doc("templateCatalogR2");
 const delayMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function acquireTemplateCatalogLock(owner, { leaseMs = 120000, maxWaitMs = 240000, lockRef = TEMPLATE_CATALOG_LOCK_REF } = {}) {
+async function acquireTemplateCatalogLock(owner, { leaseMs = 120000, maxWaitMs = 240000, reserveCpu = false, lockRef = TEMPLATE_CATALOG_LOCK_REF } = {}) {
   const deadline = Date.now() + maxWaitMs;
   let attempt = 0;
   while (Date.now() < deadline) {
-    let acquired = false;
-    const now = Date.now();
-    await db.runTransaction(async (transaction) => {
+    const acquired = await db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(lockRef);
+      const now = Date.now();
       const data = snapshot.exists ? snapshot.data() || {} : {};
       const leaseUntil = Number(data.leaseUntil?.toMillis?.() || 0);
       if (!snapshot.exists || leaseUntil <= now || data.owner === owner) {
+        const cpu = catalogCpu.reserve(data.cpu, now, reserveCpu && lockRef === TEMPLATE_CATALOG_LOCK_REF);
         transaction.set(
           lockRef,
           {
             owner,
+            ...(cpu ? {cpu} : {}),
             leaseUntil: Timestamp.fromMillis(now + leaseMs),
             updatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true },
         );
-        acquired = true;
+        return { useWorker: Boolean(cpu) };
       }
+      return null;
     });
-    if (acquired) return;
+    if (acquired) return acquired;
     attempt += 1;
     await delayMs(Math.min(2000, 250 + attempt * 150));
   }
@@ -708,7 +666,10 @@ async function releaseTemplateCatalogLock(owner, lockRef = TEMPLATE_CATALOG_LOCK
   await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(lockRef);
     if (snapshot.exists && snapshot.data()?.owner === owner) {
-      transaction.delete(lockRef);
+      // Keep only the daily counter. A released lease has neither an owner nor an expiry.
+      const cpu = snapshot.data().cpu;
+      if (cpu && lockRef === TEMPLATE_CATALOG_LOCK_REF) transaction.set(lockRef, {cpu});
+      else transaction.delete(lockRef);
     }
   }).catch((error) => {
     console.warn("Template CDN publish lock release failed", error?.message || error);
@@ -717,9 +678,9 @@ async function releaseTemplateCatalogLock(owner, lockRef = TEMPLATE_CATALOG_LOCK
 
 async function withTemplateCatalogLock(work, options = {}) {
   const owner = `${Date.now()}_${crypto.randomUUID?.() || crypto.randomBytes(12).toString("hex")}`;
-  await acquireTemplateCatalogLock(owner, options);
+  const lease = await acquireTemplateCatalogLock(owner, options);
   try {
-    return await work();
+    return await work(lease);
   } finally {
     await releaseTemplateCatalogLock(owner, options.lockRef);
   }
@@ -818,14 +779,14 @@ async function readCatalogJson(key) {
     throw error;
   }
 }
-async function writeCatalogVersion(reason = "template-write") {
-  const version = `${Date.now()}`;
+async function writeCatalogVersion(reason = "template-write", previous, changed) {
+  const next = scaleManifest(previous, changed);
   await putCatalogJson(
     catalogKey.version(),
-    { schema: TEMPLATE_CATALOG_SCHEMA, version, reason, generatedAt: new Date().toISOString() },
+    { schema: TEMPLATE_CATALOG_SCHEMA, ...next, reason, generatedAt: new Date().toISOString() },
     "no-store",
   );
-  return version;
+  return next.version;
 }
 
 async function templateQuery(filters = {}) {
@@ -1023,25 +984,51 @@ async function canonicalItemsForDescriptor(descriptor) {
   return [];
 }
 
-async function updateIncrementalBucket(descriptor, templateId, afterData) {
-  const existing = await readCatalogJson(descriptor.key);
-  let items;
-  if (!existing || !Array.isArray(existing.items)) {
-    // This happens only for a brand-new bucket (or before first full sync).
-    // Query Firestore once to seed it correctly; future writes are R2-only.
-    items = await canonicalItemsForDescriptor(descriptor);
-  } else {
-    items = existing.items.filter((item) => String(item?.id || "") !== String(templateId));
-    if (descriptorMatches(afterData, descriptor)) {
-      items.push(serializeTemplate(templateId, afterData));
-    }
-    items = sortTemplates(items);
-  }
-
+async function updateIncrementalBucket(descriptor, templateId, afterData, useWorker = false) {
   const extra = { mainType: descriptor.mainType, type: descriptor.type };
   if (descriptor.company) extra.company = descriptor.company;
   if (descriptor.date) extra.date = descriptor.date;
+  const insert = descriptorMatches(afterData, descriptor) ? serializeTemplate(templateId, afterData) : null;
+  let existing, remote;
+  if (useWorker) {
+    let bytes;
+    try {
+      const response = await getR2Object(r2Config(), descriptor.key);
+      bytes = Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      if (!String(error?.message || "").includes(" 404 ")) throw error;
+    }
+    if (bytes) {
+      remote = await catalogCpu.transform({
+        bytes, extra, insert, templateId, schema: TEMPLATE_CATALOG_SCHEMA,
+        secret: r2Config().secretAccessKey,
+      });
+      if (remote?.mode === "on") {
+        await putR2Object(r2Config(), descriptor.key, remote.bytes, {
+          contentType: "application/json; charset=utf-8",
+          cacheControl: "public,max-age=300,stale-while-revalidate=86400",
+        });
+        console.info("catalog CPU worker served");
+        return remote.items;
+      }
+      existing = JSON.parse(bytes.toString("utf8"));
+    }
+  } else {
+    existing = await readCatalogJson(descriptor.key);
+  }
+  let items;
+  if (!Array.isArray(existing?.items)) {
+    items = await canonicalItemsForDescriptor(descriptor);
+  } else {
+    items = existing.items.filter(item => String(item?.id || "") !== String(templateId));
+    if (insert) items.push(insert);
+  }
+  // catalogPayload performs the one stable sort needed for the bucket and Home.
   const payload = catalogPayload(items, extra, existing?.subtypeDates || {});
+  if (remote?.mode === "shadow") {
+    const match = JSON.stringify({...payload, generatedAt: remote.generatedAt}) === remote.bytes.toString("utf8");
+    console.info(match ? "catalog CPU shadow match" : "catalog CPU shadow mismatch");
+  }
   await putCatalogJson(descriptor.key, payload);
   return payload.items;
 }
@@ -1052,7 +1039,7 @@ async function updateHomeGeneralFromType(type, items) {
   const current = (await readCatalogJson(key)) || {};
   const types = { ...(current.types || {}) };
   const counts = { ...(current.counts || {}) };
-  types[type] = sortTemplates(items).slice(0, TEMPLATE_HOME_LIMIT);
+  types[type] = items.slice(0, TEMPLATE_HOME_LIMIT);
   counts[type] = items.length;
   await putCatalogJson(key, {
     schema: TEMPLATE_CATALOG_SCHEMA,
@@ -1070,7 +1057,7 @@ async function updateHomeCompanyFromType(company, type, items) {
   const current = (await readCatalogJson(key)) || {};
   const types = { ...(current.types || {}) };
   const counts = { ...(current.counts || {}) };
-  types[type] = sortTemplates(items).slice(0, TEMPLATE_HOME_LIMIT);
+  types[type] = items.slice(0, TEMPLATE_HOME_LIMIT);
   counts[type] = items.length;
   await putCatalogJson(key, {
     schema: TEMPLATE_CATALOG_SCHEMA,
@@ -1145,7 +1132,7 @@ async function updateGeneralMasterCatalog(templateId, beforeData, currentData) {
   });
 }
 
-async function publishTemplateCatalogIncrementally(templateId, beforeData, afterData, currentData = afterData) {
+async function publishTemplateCatalogIncrementally(templateId, beforeData, afterData, currentData = afterData, useWorker = false) {
   const descriptorMap = new Map();
   // Include the event before/after buckets plus the document's current state.
   // The current state makes retries and out-of-order Firestore trigger delivery
@@ -1159,11 +1146,14 @@ async function publishTemplateCatalogIncrementally(templateId, beforeData, after
   // Update canonical per-type/date buckets first. These R2 objects are the
   // source for Home slices, so normal Admin writes add zero Firestore reads.
   const updated = new Map();
+  const changed = [catalogKey.template(templateId)];
   for (const descriptor of descriptorMap.values()) {
+    changed.push(descriptor.key);
     updated.set(
       descriptor.key,
-      await updateIncrementalBucket(descriptor, templateId, currentData),
+      await updateIncrementalBucket(descriptor, templateId, currentData, useWorker),
     );
+    useWorker = false;
   }
 
   const homeGeneralTypes = new Set();
@@ -1180,11 +1170,13 @@ async function publishTemplateCatalogIncrementally(templateId, beforeData, after
 
   for (const type of homeGeneralTypes) {
     const key = catalogKey.general(type);
+    changed.push(catalogKey.homeGeneral());
     await updateHomeGeneralFromType(type, updated.get(key) || []);
   }
   for (const [company, types] of homeCompanyTypes) {
     for (const type of types) {
       const key = catalogKey.mlm(company, type);
+      changed.push(catalogKey.homeCompany(company));
       await updateHomeCompanyFromType(company, type, updated.get(key) || []);
     }
   }
@@ -1192,6 +1184,10 @@ async function publishTemplateCatalogIncrementally(templateId, beforeData, after
   // Keep the legacy all-General JSON available as a live R2 CDN object.
   // The web app loads this at runtime instead of bundling a stale export.
   await updateGeneralMasterCatalog(templateId, beforeData, currentData);
+  if ([beforeData,currentData].some(data => String(data?.MainType || "").trim() === "General")) {
+    changed.push(catalogKey.generalMaster());
+  }
+  return changed;
 }
 
 async function rebuildAffectedTemplateCatalog(beforeData, afterData) {
@@ -1704,7 +1700,7 @@ exports.publishTemplateCatalogOnWrite = onDocumentWritten(
     // Serialize the small R2 read-modify-write catalog updates. This prevents
     // lost cards when Admin performs bulk/copy operations that write many
     // template documents at nearly the same time.
-    return withTemplateCatalogLock(async () => {
+    return withTemplateCatalogLock(async ({useWorker}) => {
       const latestSnapshot = await db.collection("mlmtemplate").doc(templateId).get();
       const currentData = latestSnapshot.exists ? latestSnapshot.data() || {} : {};
 
@@ -1724,11 +1720,13 @@ exports.publishTemplateCatalogOnWrite = onDocumentWritten(
         return;
       }
 
-      await Promise.all([
+      // Finish both writers before releasing the lease, even if either fails.
+      const results = await Promise.allSettled([
         writeTemplateDetail(templateId, latestSnapshot.exists ? currentData : null),
-        publishTemplateCatalogIncrementally(templateId, beforeData, afterData, currentData),
+        publishTemplateCatalogIncrementally(templateId, beforeData, afterData, currentData, useWorker),
       ]);
-      const version = await writeCatalogVersion("template-write");
+      for (const result of results) if (result.status === "rejected") throw result.reason;
+      const version = await writeCatalogVersion("template-write", manifest, results[1].value);
 
       console.info("R2 template catalog incremental publish complete", {
         templateId,
@@ -1736,7 +1734,7 @@ exports.publishTemplateCatalogOnWrite = onDocumentWritten(
         version,
         deleted: !latestSnapshot.exists,
       });
-    }, { leaseMs: 6 * 60 * 1000, maxWaitMs: 4 * 60 * 1000 });
+    }, { leaseMs: 6 * 60 * 1000, maxWaitMs: 4 * 60 * 1000, reserveCpu: Boolean(catalogCpu.config()) });
   },
 );
 
@@ -1787,8 +1785,7 @@ exports.cleanupTemplateStorageOnWrite = onDocumentWritten(
 
 // List/template updates remain immediate. Orphaned media is cleaned in one
 // daily batch after checking current references, including copied templates.
-exports.cleanupQueuedTemplateAssets = onSchedule({
-  schedule: "15 3 * * *", timeZone: "Asia/Kolkata",
+require("./maintenanceBridge.cjs").register("assets", {
   region: TEMPLATE_STORAGE_CLEANUP_REGION, secrets: R2_FUNCTION_SECRETS,
   timeoutSeconds: 540, memory: "512MiB", maxInstances: 1, concurrency: 1, retryCount: 0,
 }, async () => {
@@ -2945,227 +2942,13 @@ exports.recordUserDownload = onCall(
   },
 );
 
-exports.registerExpoPushToken = onRequest(
-  { region: REGION, cors: true },
-  async (request, response) => {
-    response.set("Cache-Control", "no-store");
-    if (request.method !== "POST") {
-      response.status(405).json({ ok: false });
-      return;
-    }
-    const token = cleanText(request.body?.token, 255),
-      platform = cleanText(request.body?.platform, 20),
-      projectId = cleanText(request.body?.projectId, 80);
-    if (
-      !validExpoPushToken(token) ||
-      !["android", "ios"].includes(platform) ||
-      projectId !== EXPO_PROJECT_ID
-    ) {
-      response.status(422).json({ ok: false, error: "Invalid registration" });
-      return;
-    }
-    try {
-      await rateLimit(
-        "push_register_ip",
-        ipOf({ rawRequest: request }),
-        80,
-        10 * 60 * 1000,
-      );
-      const ref = db.collection("_expoPushDevices").doc(hash(`expo:${token}`)),
-        existing = await ref.get();
-      await ref.set(
-        {
-          token,
-          platform,
-          projectId,
-          active: true,
-          lastSeenAt: FieldValue.serverTimestamp(),
-          ...(existing.exists
-            ? {}
-            : { createdAt: FieldValue.serverTimestamp() }),
-        },
-        { merge: true },
-      );
-      response.status(200).json({ ok: true });
-    } catch (error) {
-      const limited = error?.code === "resource-exhausted";
-      response
-        .status(limited ? 429 : 500)
-        .json({ ok: false, error: limited ? "Try later" : "Server error" });
-    }
-  },
-);
-
-const smartPush = require("./pushService").createPushService({
-  db, FieldValue, HttpsError, origin: APP_ORIGIN, projectId: EXPO_PROJECT_ID,
-  authenticatedMobile, rateLimit, hash, validExpo: validExpoPushToken,
-  readCatalogJson, catalogKey, templateQuery, serializeTemplate,
-  token: () => EXPO_ACCESS_TOKEN.value(), sendExpo: sendExpoMessages,
-  sendWeb: messages => require("firebase-admin/messaging").getMessaging().sendEach(messages),
-});
-exports.syncCustomerPushDevice = onCall({ region: REGION, cors: true }, smartPush.sync);
-exports.panelPushDesigns = onCall(
-  { region: REGION, cors: true, secrets: R2_FUNCTION_SECRETS },
-  async request => {
-    await requireAssignedAdminTab(request, "notifications", "Notification access is required.");
-    return smartPush.list(request.data || {});
-  },
-);
-exports.panelSavePushSchedule = onCall({ region: REGION, cors: true }, async request => {
-  await requireAssignedAdminTab(request, "notifications", "Notification access is required.");
-  await rateLimit("push_change", request.auth.uid, 80, 3600000);
-  return smartPush.save(request.data || {});
-});
-exports.sendDailyPushNotifications = onSchedule({
-  region: REGION, timeZone: "Asia/Kolkata", schedule: "* * * * *",
-  secrets: [EXPO_ACCESS_TOKEN, ...R2_FUNCTION_SECRETS], timeoutSeconds: 540,
-  memory: "512MiB", maxInstances: 1, concurrency: 1, retryCount: 0,
-}, () => smartPush.tick());
-
-exports.panelPushOverview = onCall(
-  { region: REGION, cors: true },
-  async (request) => {
-    await requireAssignedAdminTab(request, "notifications", "Notification access is required.");
-    const [devices, campaigns, config] = await Promise.all([
-      db
-        .collection("_expoPushDevices")
-        .where("active", "==", true)
-        .count()
-        .get(),
-      db
-        .collection("_pushCampaigns")
-        .orderBy("createdAt", "desc")
-        .limit(20)
-        .get(),
-      smartPush.settings.get(),
-    ]);
-    return {
-      schedules: smartPush.visibleRules(config),
-      deviceCount: devices.data().count,
-      campaigns: campaigns.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-        createdAt: doc.data().createdAt?.toMillis?.() || null,
-      })),
-    };
-  },
-);
-
-exports.panelDeletePushCampaigns = onCall(
-  { region: REGION, cors: true },
-  async (request) => {
-    await requireMasterAdmin(
-      request,
-      "Only Master Admin can delete notification history.",
-    );
-    const clearAll = request.data?.clearAll === true;
-    const ids = [
-      ...new Set(
-        (Array.isArray(request.data?.campaignIds)
-          ? request.data.campaignIds
-          : []
-        )
-          .map((value) => String(value || "").trim())
-          .filter((value) => /^[A-Za-z0-9_-]{1,128}$/.test(value)),
-      ),
-    ].slice(0, 100);
-    if (!clearAll && ids.length === 0)
-      throw new HttpsError(
-        "invalid-argument",
-        "Select at least one notification.",
-      );
-    const documents = clearAll
-      ? (await db.collection("_pushCampaigns").get()).docs
-      : (
-          await Promise.all(
-            ids.map((id) => db.collection("_pushCampaigns").doc(id).get()),
-          )
-        ).filter((document) => document.exists);
-    if (documents.length)
-      await writeInBatches(
-        documents.map((document) => (batch) => batch.delete(document.ref)),
-      );
-    await db.collection("_panelAudit").add({
-      panel: "admin",
-      action: clearAll ? "push_history_cleared" : "push_history_deleted",
-      deletedCount: documents.length,
-      actorUid: request.auth.uid,
-      createdAt: FieldValue.serverTimestamp(),
-    });
-    return { ok: true, deletedCount: documents.length };
-  },
-);
-
-exports.panelSendPushNotification = onCall(
-  { region: REGION, cors: true, secrets: [EXPO_ACCESS_TOKEN], timeoutSeconds: 540,
-    maxInstances: 1, concurrency: 1, memory: "512MiB" },
-  async request => {
-    const { data: session } = await requireAssignedAdminTab(
-      request, "notifications", "Notification access is required.",
-    );
-    await rateLimit("admin_push_send", request.auth.uid, 20, 60 * 60 * 1000);
-    return smartPush.manual(request, {
-      createdByUid: request.auth.uid,
-      createdByName: request.auth.token.name || session.actorName || "Master Admin",
-    });
-  },
-);
-
-// The calling media handler has already validated the admin session.
-async function requirePopupManager(token) {
-  if (token.actorType === "owner" && token.role === "Master Admin") return;
-  if (token.actorType === "subuser" && token.adminId && Array.isArray(token.tabs) && token.tabs.includes("popups")) {
-    const member = (await db.collection("adminuser").doc(token.adminId).get()).data();
-    if (member?.active === true && member.ownerAdminId === token.ownerAdminId
-        && Array.isArray(member.assigntab) && member.assigntab.includes("popups")) return;
-  }
-  throw new HttpsError("permission-denied", "App Popups access is required.");
-}
-
+// Alerts moved to Cloudflare
 // General Admin media upload: short-lived R2 PUT URL, scoped by panel permissions.
 // No Firebase Storage fallback. References are never physically deleted here.
 exports.panelCreateR2AdminMediaUpload = onCall(
   { region: REGION, cors: true, secrets: R2_FUNCTION_SECRETS },
   async (request) => {
     await requireSession(request);
-    // Reuse the existing authenticated R2 handler. No new callable, trigger or
-    // scheduled function is added. App clients only GET the public CDN object.
-    if (request.data?.operation === "listPopupCompanies") {
-      await requirePopupManager(request.auth.token);
-      const snapshot = await db.collection("mlmcomp").select("name", "companyName").get();
-      return { items: snapshot.docs.map(row => ({ id: row.id, name: row.data().name || row.data().companyName || row.id })) };
-    }
-    if (request.data?.operation === "publishPopups") {
-      await requirePopupManager(request.auth.token);
-      try {
-        return await withTemplateCatalogLock(async () => {
-          const popupRef = db.collection("popup").doc("popup");
-          const source = await popupRef.get();
-          if (!source.exists) throw new HttpsError("failed-precondition", "Save your popup settings first.");
-          const settings = source.data();
-          const templateIds = [...new Set(Object.values(settings.campaigns || {}).filter(row => row?.active && row.kind === "template" && (!row.endsAt || Date.parse(row.endsAt) > Date.now())).map(row => String(row.templateId || "")))];
-          if (templateIds.length > 40) throw new Error("Too many active template popups.");
-          const templates = new Map();
-          // Reads are admin-publish only, bounded by the number of selected
-          // templates. Never scan the whole template collection here.
-          await Promise.all(templateIds.map(async id => {
-            if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error("Choose a valid template.");
-            const snapshot = await db.collection("mlmtemplate").doc(id).get();
-            if (snapshot.exists) templates.set(id, { ...serializeTemplate(snapshot.id, snapshot.data()), id: snapshot.id });
-          }));
-          const feed = buildPopupFeed(settings, templates);
-          await putCatalogJson("catalog/v1/popups.json", feed, "public,max-age=60,s-maxage=300,must-revalidate");
-          await db.runTransaction(async transaction => {
-            const latest = await transaction.get(popupRef);
-            if (latest.exists && latest.data().revision === feed.revision) transaction.update(popupRef, { publishedRevision: feed.revision, publishedAt: FieldValue.serverTimestamp() });
-          });
-          return { ok: true, revision: feed.revision, count: feed.items.length, publicUrl: r2PublicObjectUrl(r2Config(), "catalog/v1/popups.json") };
-        }, { lockRef: db.collection("_systemLocks").doc("popupCatalogR2"), leaseMs: 45000, maxWaitMs: 12000 });
-      } catch (error) {
-        if (error instanceof HttpsError) throw error;
-        throw new HttpsError("failed-precondition", error?.message || "Popup CDN publish failed. Your draft is saved; retry Publish.");
-      }
-    }
     const path = String(request.data?.storagePath || "").trim().replace(/^\/+|\/+$/g, "");
     const filename = String(request.data?.fileName || "").trim();
     const mime = String(request.data?.contentType || "").trim().toLowerCase();
@@ -3174,38 +2957,12 @@ exports.panelCreateR2AdminMediaUpload = onCall(
     const tabs = Array.isArray(request.auth?.token?.tabs) ? request.auth.token.tabs.map(String) : [];
     const scope = path.split("/")[0];
 
-        const needed =
-          scope === "templates"
-            ? ["templates", "templates_operation"]
-            : scope === "companies"
-              ? ["companies"]
-              : scope === "notifications"
-                ? ["notifications"]
-                : scope === "graphics" || scope === "music"
-                  ? ["graphics", "music"]
-                  : [];
-
-        const popupImage = /^graphics\/popups\/[A-Za-z0-9_-]{1,100}$/.test(path)
-          && mime === "image/webp" && /^[A-Za-z0-9_-]+\.webp$/i.test(filename);
-        if (!needed.length || (!roleMaster && !needed.some((tab) => tabs.includes(tab)))) {
-          if (!popupImage) {
-            throw new HttpsError("permission-denied", "This media section is not assigned to your admin account.");
-          }
-          await requirePopupManager(request.auth.token);
-        }
-
-        if (scope === "notifications") {
-          const imageError = notificationImageUploadError({
-            storagePath: path,
-            fileName: filename,
-            contentType: mime,
-            size,
-          });
-
-          if (imageError) {
-            throw new HttpsError("invalid-argument", imageError);
-          }
-        } else {
+    const needed = scope === "templates" ? ["templates", "templates_operation"] :
+      scope === "companies" ? ["companies"] :
+      scope === "graphics" || scope === "music" ? ["graphics", "music"] : [];
+    if (path.startsWith("graphics/popups/") || !needed.length || (!roleMaster && !needed.some(tab => tabs.includes(tab))))
+      throw new HttpsError("permission-denied", "This media section is not available.");
+    {
           if (
             !/^(?:templates|companies|graphics|music)\/[A-Za-z0-9_/-]{1,220}$/.test(
               path,
@@ -3292,4 +3049,6 @@ exports.panelDeleteLeadUsers = onCall(
   }),
 );
 
-Object.assign(exports, require("./whatsapp")({ db, requireMasterAdmin, authenticatedMobile, rateLimit }));
+
+// Only the private queue runner is deployed. The timer lives in mlmlive-alerts.
+exports.mlmMaintenanceRun = require("./maintenanceBridge.cjs").make(db, require("./maintenance-pin.json"));

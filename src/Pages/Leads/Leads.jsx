@@ -1,3 +1,6 @@
+import QuickLead from "./QuickLead";
+import { reportRows } from "../../Utils/reportDirectory";
+import { reportWindow } from "../../Utils/scaleReads.mjs";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { Fragment, useState, useCallback, useMemo } from "react";
 import { getAdminSession } from "../../Utils/adminSession";
@@ -380,23 +383,19 @@ export default function Leads() {
   const [deleteSelection, setDeleteSelection] = useState(null);
   const [includePlanOnly, setIncludePlanOnly] = useState(false);
 
-  const fetchAll = useCallback(async () => {
+  const fetchAll = useCallback(async (force = true) => {
     setSelectedUserIds(new Set());
     setRevealedPasswords(new Set());
     setLoading(true); setError(null);
     try {
-      const [uSnap, pSnap, sSnap, lSnap] = await Promise.all([
-        getDocs(collection(db, COLLECTIONS.USERS)),
-        getDocs(collection(db, COLLECTIONS.MLMPROFILES)),
-        getDocs(collection(db, COLLECTIONS.SUBSCRIPTION)),
-        getDocs(collection(db, COLLECTIONS.LEADMANAGEMENT)),
+      const [people, companies, plans, notes] = await Promise.all([
+        reportRows("LEAD_USERS"), reportRows("MLMPROFILES", force),
+        reportRows("SUBSCRIPTION", force), reportRows("LEADMANAGEMENT"),
       ]);
-      setUsers(uSnap.docs.map(d => ({ ...d.data(), _id: d.id })));
-      setProfiles(pSnap.docs.map(d => ({ _id: d.id, ...d.data() })));
-      setSubs(sSnap.docs.map(d => ({ _id: d.id, ...d.data() })));
-      const lm = {};
-      lSnap.docs.forEach(d => { lm[d.id] = d.data(); });
-      setLeadMgmt(lm);
+      setUsers(people);
+      setProfiles(companies);
+      setSubs(plans);
+      setLeadMgmt(Object.fromEntries(notes.map(row => [row._id, row])));
       setFetched(true);
     } catch (e) {
       setError("Failed to load data: " + e.message);
@@ -770,6 +769,7 @@ export default function Leads() {
     setExpandedRow(null);
     setPage(1);
     adminReadCache.clear();
+    reportWindow.reset();
   };
 
   const togglePassword = (lead) => {
@@ -851,8 +851,9 @@ export default function Leads() {
   if (!fetched && !loading && !error) return (
     <div className="flex flex-col items-center justify-center py-24 gap-5 px-6 text-center">
       <h2 className="text-xl font-bold text-gray-800">User Leads</h2>
-      <p className="text-sm text-gray-500 max-w-lg">Leads data is not loaded automatically to avoid large Firestore reads. Fetch only when you need it.</p>
-      <button onClick={fetchAll} className="rounded-xl bg-violet-600 px-6 py-3 text-white font-semibold hover:bg-violet-700">Fetch User Leads</button>
+      <QuickLead />
+      <p className="text-sm text-gray-500 max-w-lg">Open the full list for filters, exports and bulk actions.</p>
+      <button onClick={() => fetchAll(false)} className="rounded-xl bg-violet-600 px-6 py-3 text-white font-semibold hover:bg-violet-700">Fetch User Leads</button>
     </div>
   );
   if (loading) return (

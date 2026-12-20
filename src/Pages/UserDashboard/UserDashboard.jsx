@@ -1,14 +1,12 @@
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { collection, getDocs } from "firebase/firestore";
-import { db } from "../../../Firebase";
+import { reportRows } from "../../Utils/reportDirectory";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip as RechartTooltip, Legend, ResponsiveContainer,
   PieChart, Pie, Cell,
 } from "recharts";
 import * as XLSX from "xlsx";
-import { COLLECTIONS } from "../../collections";
 import { formatLastDownload } from "../../Utils/lastDownload";
 
 const COLORS = {
@@ -100,19 +98,18 @@ export default function UserSubscriptionDashboard() {
   const [expandedMobile, setExpandedMobile] = useState(null);
   const [viewMode,       setViewMode]       = useState("users"); // "users" | "subscriptions"
 
-  const fetchAll = useCallback(async () => {
+  const fetchAll = useCallback(async (force = false) => {
     setLoading(true); setError(null);
     try {
-      const [subSnap, userSnap, profileSnap, compSnap] = await Promise.all([
-        getDocs(collection(db, COLLECTIONS.SUBSCRIPTION)),
-        getDocs(collection(db, COLLECTIONS.USERS)),
-        getDocs(collection(db, COLLECTIONS.MLMPROFILES)),
-        getDocs(collection(db, COLLECTIONS.MLMCOMP)),
-      ]);
-      setSubs(subSnap.docs.map(d => ({ _id: d.id, ...d.data() })));
-      setUsers(userSnap.docs.map(d => ({ _id: d.id, ...d.data() })));
-      setProfiles(profileSnap.docs.map(d => ({ _id: d.id, ...d.data() })));
-      setCompanies(compSnap.docs.map(d => ({ _id: d.id, ...d.data() })));
+      const plans = await reportRows("SUBSCRIPTION", Boolean(force));
+      const [people, profiles, companies] = plans.length ? await Promise.all([
+        reportRows("USERS", Boolean(force)), reportRows("MLMPROFILES", Boolean(force)),
+        reportRows("MLMCOMP", Boolean(force)),
+      ]) : [[], [], []];
+      setSubs(plans);
+      setUsers(people);
+      setProfiles(profiles);
+      setCompanies(companies);
     } catch (e) {
       setError("Failed to load: " + e.message);
     } finally {

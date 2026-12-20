@@ -1,5 +1,4 @@
-import { httpsCallable } from "firebase/functions";
-import { functions } from "../../../../Firebase";
+import {alerts} from "../../../Utils/cloudAlerts";
 import {
   canManagePopups,
   savePopupSettings,
@@ -7,8 +6,8 @@ import {
   loadPopupSettings,
 } from "../../Popups/popupRepository";
 
-const wa = httpsCallable(functions, "panelWhatsApp", { timeout: 175000 });
-const push = httpsCallable(functions, "panelSendPushNotification", { timeout: 540000 });
+const wa = alerts("panelWhatsApp", { timeout: 175000 });
+const push = alerts("panelSendPushNotification", { timeout: 540000 });
 const https = (url) => {
   try {
     const u = new URL(url);
@@ -95,6 +94,7 @@ export async function sendAlert(
         body,
         requestId: id,
       });
+      if (data.status==="Queued") return {text:"Push queued. Check App Notifications for delivery."};
       if (!data.targeted) return { warning: true, text: "No eligible devices. No push sent." };
       return {
         warning: data.accepted !== data.targeted,

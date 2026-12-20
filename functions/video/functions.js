@@ -1,7 +1,6 @@
 "use strict";
 const { randomUUID } = require("node:crypto");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { createVideoMailWorker } = require("./mail");
 const { defineSecret } = require("firebase-functions/params");
@@ -1012,13 +1011,12 @@ module.exports = function videoFunctions({
     videoEditingMedia: call(files, { secrets }),
     ...(emailSender && emailPassword ? {
       videoNewRequestEmail: onDocumentCreated({ document: "videoService/{mode}/newRequestMail/{id}", region: "asia-south1", secrets: [emailPassword], timeoutSeconds: 90, maxInstances: 3, concurrency: 2 }, async event => { if (event.data) await mail.deliver(event.data.ref); }),
-      videoNewRequestEmailRetry: onSchedule({ region: "asia-south1", secrets: [emailPassword], schedule: "every 5 minutes", timeoutSeconds: 300, maxInstances: 1 }, mail.retry),
+      ...require("../maintenanceBridge.cjs").register("mail", { secrets: [emailPassword] }, mail.retry),
     } : {}),
-    videoEditingDraftCleanup: onSchedule(
+    ...require("../maintenanceBridge.cjs").register("video",
       {
         ...base,
         secrets,
-        schedule: "every 12 hours",
         timeoutSeconds: 540,
         maxInstances: 1,
       },

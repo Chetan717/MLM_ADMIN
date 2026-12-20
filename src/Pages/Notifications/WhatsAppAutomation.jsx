@@ -1,8 +1,7 @@
+import {alerts} from "../../Utils/cloudAlerts";
 import { useState } from "react";
-import { httpsCallable } from "firebase/functions";
-import { functions } from "../../../Firebase";
 
-const call = httpsCallable(functions, "panelWhatsApp", { timeout: 175000 });
+const call = alerts("panelWhatsApp", { timeout: 175000 });
 const labels = {
   signup: "Account created",
   profile: "Company profile created",
@@ -282,7 +281,7 @@ export default function WhatsAppAutomation() {
             <fieldset disabled={!!busy} className="min-w-0">
               {!server.configured && (
                 <p className="mb-3 text-sm text-red-600">
-                  Configure the WABA and sender IDs in Functions.
+                  Configure the WABA and sender IDs in Worker secrets.
                 </p>
               )}
               <div className="mb-4 rounded-xl bg-emerald-50 p-4 dark:bg-emerald-950">

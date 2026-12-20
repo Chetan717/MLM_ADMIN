@@ -1,7 +1,6 @@
+import {alerts} from "../../Utils/cloudAlerts";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { httpsCallable } from "firebase/functions";
 import WhatsAppAutomation from "./WhatsAppAutomation";
-import { functions } from "../../../Firebase";
 import { useAdminAuth } from "../../Auth/AdminAuthContext";
 import PushComposer from "./PushComposer";
 
@@ -30,7 +29,7 @@ export default function Notifications() {
     setLoading(true);
 
     try {
-      const result = await httpsCallable(functions, "panelPushOverview")({});
+      const result = await alerts("panelPushOverview")({});
 
       setOverview(result.data);
 
@@ -96,9 +95,7 @@ export default function Notifications() {
     setStatus(null);
 
     try {
-      const result = await httpsCallable(
-        functions,
-        "panelDeletePushCampaigns",
+      const result = await alerts("panelDeletePushCampaigns",
       )({
         clearAll,
         campaignIds: clearAll ? [] : [...selected],

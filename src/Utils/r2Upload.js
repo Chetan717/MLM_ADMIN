@@ -1,3 +1,4 @@
+import {alertUpload} from "./cloudAlerts";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../../Firebase";
 
@@ -36,6 +37,7 @@ export async function uploadTemplateAssetToR2({
 
   const cacheControl = "public,max-age=31536000,immutable";
   const normalizedContentType = String(contentType || "application/octet-stream").trim().toLowerCase();
+  if (storagePath === "notifications/media" || storagePath.startsWith("graphics/popups/")) return alertUpload(storagePath,blob,normalizedContentType,onProgress);
   const result = await createTemplateUpload({
     storagePath,
     fileName,

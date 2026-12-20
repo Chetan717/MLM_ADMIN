@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { collection, getDocs, getCountFromServer, query, where } from "firebase/firestore";
+import { reportRows } from "../Utils/reportDirectory";
+import { collection, getCountFromServer, query, where } from "firebase/firestore";
 import { db } from "../../Firebase";
 import { COLLECTIONS } from "../collections";
 import { getAdminSession } from "../Utils/adminSession";
@@ -167,7 +168,7 @@ export default function Home() {
     return "Good Evening";
   }, []);
 
-  const fetchAll = useCallback(async () => {
+  const fetchAll = useCallback(async (force = false) => {
     if (!hasTabAccess) return;
     setLoading(true);
     setError(null);
@@ -190,7 +191,7 @@ export default function Home() {
         getCountFromServer(
           query(collection(db, COLLECTIONS.MTEAM), where("active", "==", false)),
         ),
-        getDocs(collection(db, COLLECTIONS.SUBSCRIPTION)),
+        reportRows("SUBSCRIPTION", Boolean(force)),
         getCountFromServer(collection(db, COLLECTIONS.MLMCOMP)),
         getCountFromServer(collection(db, COLLECTIONS.MLMPROFILES)),
         isMasterAdmin
@@ -198,7 +199,7 @@ export default function Home() {
           : Promise.resolve(null),
       ]);
 
-      const subs = subSnap.docs.map((d) => ({ _id: d.id, ...d.data() }));
+      const subs = subSnap;
       const totalUsers = userCountSnap.data().count;
       const totalMteam = mteamCountSnap.data().count;
       // Existing behaviour considered records with `active` missing as active,
