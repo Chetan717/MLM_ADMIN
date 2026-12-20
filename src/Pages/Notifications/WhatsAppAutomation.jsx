@@ -9,6 +9,7 @@ const labels = {
   activated: "Membership activated",
   early: "Before expiry",
   last: "Last active day",
+  design: "New template added",
 };
 const hints = {
   signup: "Once after signup OTP verification",
@@ -16,10 +17,13 @@ const hints = {
   activated: "Verified live purchases only",
   early: "9 AM India time",
   last: "9 AM IST or earlier for morning expiry",
+  design: "Manual after save · only customers who opted in to new designs",
 };
 const terms = {
   name: "Customer name",
   app: "MLMLIVE",
+  design: "New design name",
+  link: "Open design in editor",
   company: "Company name",
   plan: "Plan name",
   service: "Service",
@@ -110,8 +114,9 @@ function Rule({ event, row, options, fields, update, days, setDays }) {
             </p>
             {t.category === "MARKETING" && (
               <p className="text-sm text-amber-700 dark:text-amber-300">
-                Marketing classification. Check consent and applicable charges. Use service messages
-                only.
+                {event === "design"
+                  ? "Marketing rates apply. Check the message and link before sending."
+                  : "Marketing classification. Check consent and applicable charges. Use service messages only."}
               </p>
             )}
             {t.params.length > 0 && (
@@ -230,7 +235,7 @@ export default function WhatsAppAutomation() {
         <span>
           <span className="block text-lg font-bold">WhatsApp automation</span>
           <span className="text-xs text-slate-500 dark:text-slate-400">
-            Signup, company profiles and membership
+            Account updates, membership and new templates
           </span>
         </span>
         <span className="flex items-center gap-3">
@@ -315,8 +320,8 @@ export default function WhatsAppAutomation() {
                   key={key}
                   event={key}
                   row={draft.rules[key]}
-                  options={server.templates}
-                  fields={server.fields[key]}
+                  options={key === "design" ? server.templates.filter(t => t.category === "MARKETING") : server.templates}
+                  fields={server.fields[key] || []}
                   days={draft.days}
                   setDays={(days) => edit({ days })}
                   update={(patch) =>

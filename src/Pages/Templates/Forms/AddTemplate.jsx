@@ -1,11 +1,12 @@
+import TemplateAnnouncement from "./TemplateAnnouncement";
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import useUnsavedFormGuard from "../../../Utils/useUnsavedFormGuard";
-import { useState, useCallback, useMemo , useEffect } from "react";
+import { useRef, useState, useCallback, useMemo , useEffect } from "react";
 import { useNavigate } from "react-router";
 import { collection, doc, getDocs, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../../../../Firebase";
 import {
-  ArrowLeft, TriangleThunderbolt, CircleCheck, ChevronDown, Eye, Folder,
+  ArrowLeft, TriangleThunderbolt, ChevronDown, Eye, Folder,
 } from "@gravity-ui/icons";
 import { premiumGraphicError } from "../Constant";
 import AchievementEntries, { achievementUploadPending, templateWithSavedAchievements } from "./AchievementEntries";
@@ -102,7 +103,10 @@ export default function AddTemplate() {
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState(null);
   const [success, setSuccess] = useState(false);
-  const unsavedGuard = useUnsavedFormGuard({ form, ready: true, saving: loading, saved: success });
+  const [aiBusy, setAiBusy] = useState(false);
+  const saving = useRef(false);
+  const [notice, setNotice] = useState(null);
+  const unsavedGuard = useUnsavedFormGuard({ form, ready: !notice, saving: loading, saved: success && !notice });
 
   const setField   = useCallback((key) => (val) => setForm((p) => ({ ...p, [key]: val })), []);
   const handleText = useCallback((key) => (e)   => setForm((p) => ({ ...p, [key]: e.target.value })), []);
@@ -122,7 +126,7 @@ export default function AddTemplate() {
     getDocs(collection(db, COLLECTIONS.MLMCOMP))
       .then((snap) => {
         if (!cancelled)
-          setCompanies(snap.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })));
+          setCompanies(snap.docs.map((d) => ({ id: d.id, name: d.data().name || d.data().companyName || d.id })));
       })
       .catch(console.error)
       .finally(() => { if (!cancelled) setCompaniesLoading(false); });
@@ -143,11 +147,15 @@ export default function AddTemplate() {
 
   const handleSubmit = useCallback(async (e) => {
     e.preventDefault();
+    if (saving.current || success) return;
+    if (aiBusy) { setError("Wait for AI generation to finish."); return; }
     const graphicError = premiumGraphicError(form);
     if (graphicError) { setError(graphicError); return; }
     if (achievementUploadPending(form)) { setError("Wait for the achievement designs to finish uploading."); return; }
     if (!form.MainType || !form.SelectType) { setError("Main Type and Select Type are required."); return; }
+    if (form.MainType === "MLM" && !form.Company?.trim()) { setError("Choose a company for this MLM template."); return; }
     if (!form.Showcase_url) { setError("Showcase URL is required."); return; }
+    saving.current = true;
     setLoading(true); setError(null);
     try {
       const cleanGraphics = form.GraphicsLink.map(({ _key, ...rest }) => ({
@@ -158,19 +166,29 @@ export default function AddTemplate() {
         ...fields, serial: Number(form.serial) || 0, GraphicsLink: cleanGraphics,
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       });
-      rememberTemplateChange(templateId, { ...fields, serial: Number(form.serial) || 0, GraphicsLink: cleanGraphics,
-        createdAt: new Date(), updatedAt: new Date() }, "added");
+      const saved = { ...fields, serial: Number(form.serial) || 0, GraphicsLink: cleanGraphics,
+        createdAt: new Date(), updatedAt: new Date() };
+      setNotice({ ...saved, id: templateId });
       setSuccess(true);
-      setTimeout(() => navigate("/templates"), 1200);
+      try { rememberTemplateChange(templateId, saved, "added"); }
+      catch (cacheError) { console.warn("Template saved. List cache was not updated.", cacheError); }
     } catch (err) {
       console.error(err);
+      saving.current = false;
       setError("Failed to save template. Please try again.");
     } finally { setLoading(false); }
-  }, [form, navigate, templateId]);
+  }, [form, success, templateId, aiBusy]);
 
   return (
     <div className="p-4 md:p-6 max-w-2xl mx-auto space-y-6">
-      {unsavedGuard.modal}
+      {notice ? (
+        <TemplateAnnouncement template={notice}
+          companyName={companies.find(c => c.id === notice.Company)?.name}
+          onDone={() => {
+            setNotice(null);
+            if (!unsavedGuard.modal) navigate("/templates", { replace: true });
+          }} />
+      ) : unsavedGuard.modal}
 
       <div className="flex items-center gap-3">
         <button onClick={() => unsavedGuard.requestLeave("/templates")} className="w-9 h-9 flex items-center justify-center rounded-xl text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
@@ -182,7 +200,7 @@ export default function AddTemplate() {
         </div>
       </div>
 
-      {success && <div className="flex items-center gap-3 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-sm"><CircleCheck className="w-4 h-4 flex-shrink-0" />Template created! Redirecting…</div>}
+
       {error   && <div className="flex items-center gap-3 p-4 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-red-600 dark:text-red-400 text-sm"><TriangleThunderbolt className="w-4 h-4 flex-shrink-0" />{error}</div>}
 
       <form data-admin-edit-form="true" onSubmit={handleSubmit} className="space-y-5">
@@ -207,9 +225,10 @@ export default function AddTemplate() {
           {/* Company — only when MainType === "MLM" */}
           {form.MainType === "MLM" && (
             <div className="flex flex-col gap-1.5">
-              <FieldLabel>Company</FieldLabel>
+              <FieldLabel required>Company</FieldLabel>
               <div className="relative">
                 <SearchableSelect
+                  required
                   value={form.Company || ""}
                   onChange={handleText("Company")}
                   disabled={companiesLoading}
@@ -277,6 +296,8 @@ export default function AddTemplate() {
         <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5">
           <GraphicsLinksField
             items={form.GraphicsLink}
+            onAiBusyChange={setAiBusy}
+            aiContextKey={JSON.stringify([form.MainType, form.SelectType, form.Subtype, form.Company, form.Date])}
             onChange={setField("GraphicsLink")}
             selType={form.SelectType}
             storageBasePath={`templates/${templateId}`}
@@ -290,7 +311,7 @@ export default function AddTemplate() {
 
         <div className="flex items-center justify-end gap-3 pt-1">
           <button type="button" onClick={() => unsavedGuard.requestLeave("/templates")} className="px-5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">Cancel</button>
-          <button type="submit" disabled={loading || success || achievementUploadPending(form)} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
+          <button type="submit" disabled={aiBusy || loading || success || achievementUploadPending(form)} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
             {loading && <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
             {loading ? "Saving…" : "Save Template"}
           </button>

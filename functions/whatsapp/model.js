@@ -8,6 +8,7 @@ const events = ["signup", "profile", "activated", "early", "last"];
 const base = ["name", "app"];
 const planFields = [...base, "plan", "service", "expiry", "expiryTime", "amount", "start"];
 const fields = {
+  design: [...base, "design", "link"],
   signup: base,
   profile: [...base, "company"],
   activated: planFields,
@@ -189,12 +190,14 @@ function config(input, templates, account, revision) {
   const pilot = mobile(input.pilot);
   if (scope === "pilot" && !pilot) bad("Enter a valid Indian test number.");
   const rules = {};
-  for (const event of events) {
+  for (const event of [...events, "design"]) {
     const row = input.rules?.[event] || {};
     const on = row.on === true;
     const id = String(row.id || "");
     const t = templates.find((x) => x.id === id);
     if (on && (!t || t.problem)) bad(event + ": sync and select an approved template.");
+    if (on && event === "design" && t.category !== "MARKETING")
+      bad("New template alerts require an approved Marketing template.");
     const map = Array.isArray(row.map) ? row.map.slice(0, 15) : [];
     if (on && (map.length !== t.params.length || map.some((v) => !fields[event].includes(v))))
       bad(event + ": map each variable.");

@@ -1,0 +1,603 @@
+dialog.mlm-announce {
+  --ink: #19172e;
+  --muted: #605f74;
+  --edge: #e3e3ed;
+  --accent: #6d28d9;
+  --surface: #fff;
+  --tint: #f8f6ff;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(456px, 94vw);
+  max-width: none;
+  max-height: min(94dvh, 850px);
+  background: var(--surface);
+  color: var(--ink);
+  border: 0;
+  box-shadow: 0 22px 70px #17132c38;
+  border-radius: 22px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-align: left;
+}
+dialog.mlm-announce[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.mlm-announce::backdrop {
+  background: rgb(16 15 35 / 52%);
+  backdrop-filter: blur(3px);
+}
+.dark dialog.mlm-announce {
+  --ink: #f5f3ff;
+  --muted: #bcbcd0;
+  --edge: #393951;
+  --surface: #191928;
+  --tint: #27243f;
+  --accent: #b499ff;
+  color-scheme: dark;
+}
+.mlm-announce header {
+  padding: 21px 23px 0;
+}
+.mlm-announce h2 {
+  font: inherit;
+  font-size: 24px;
+  font-weight: 730;
+  letter-spacing: -0.025em;
+  margin: 5px 0 13px;
+}
+.mlm-announce .ann-saved {
+  color: #087852;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.mlm-announce .ann-audience {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--edge);
+  padding-bottom: 14px;
+}
+.mlm-announce .ann-audience div {
+  overflow: hidden;
+}
+.mlm-announce .ann-audience strong,
+.mlm-announce .ann-audience p {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mlm-announce .ann-audience img {
+  height: 48px;
+  width: 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+  border: 1px solid var(--edge);
+}
+.mlm-announce p,
+.mlm-announce .ann-copy > span {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.mlm-announce .ann-scroll {
+  padding: 14px 23px 18px;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.mlm-announce .ann-help {
+  margin-top: 0;
+  font-size: 13px;
+}
+.mlm-announce .ann-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  margin-top: 9px;
+}
+.mlm-announce .ann-choice.picked {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.mlm-announce .ann-choice:has(input:disabled) {
+  cursor: default;
+}
+.mlm-announce .ann-choice:has(input:disabled:not(:checked)) {
+  opacity: 0.66;
+}
+.mlm-announce .ann-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 11px;
+}
+.mlm-announce .ann-push {
+  color: #6d28d9;
+  background: #ede9fe;
+}
+.mlm-announce .ann-popup {
+  color: #1d59b7;
+  background: #e1efff;
+}
+.mlm-announce .ann-wa {
+  color: #067346;
+  background: #d8f9e9;
+}
+.mlm-announce .ann-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.mlm-announce input[type="checkbox"] {
+  height: 18px;
+  width: 18px;
+  flex-shrink: 0;
+  accent-color: #7135db;
+  cursor: inherit;
+}
+.mlm-announce .ann-fields label {
+  display: block;
+  font-size: 12px;
+  font-weight: 650;
+  margin-top: 12px;
+}
+.mlm-announce .ann-fields :is(input, textarea) {
+  display: block;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 400;
+  padding: 9px 10px;
+  margin-top: 5px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  border-radius: 9px;
+  resize: vertical;
+  color: var(--ink);
+}
+.mlm-announce :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.mlm-announce .ann-mode {
+  font-size: 13px;
+  margin-top: 13px;
+  padding: 13px;
+  background: var(--tint);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.mlm-announce .ann-mode a,
+.mlm-announce .ann-mode button {
+  color: var(--accent);
+  font-weight: 600;
+  display: block;
+  margin-top: 8px;
+  cursor: pointer;
+}
+.mlm-announce .ann-mode p {
+  white-space: pre-line;
+}
+.mlm-announce .ann-warn,
+.mlm-announce .ann-copy .ann-warn {
+  color: #965001;
+}
+.mlm-announce .ann-err,
+.mlm-announce .ann-copy .ann-err {
+  color: #b91c1c;
+}
+.mlm-announce .ann-copy .ann-saved {
+  color: #087852;
+}
+.dark .mlm-announce .ann-err {
+  color: #ffaaaa;
+}
+.dark .mlm-announce .ann-saved {
+  color: #6ee7b7;
+}
+.dark .mlm-announce .ann-warn {
+  color: #ffcf77;
+}
+.mlm-announce footer {
+  padding: 14px 23px 18px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid var(--edge);
+}
+.mlm-announce footer button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 0 19px;
+  height: 43px;
+  border-radius: 11px;
+  cursor: pointer;
+}
+.mlm-announce footer button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.mlm-announce .ann-close {
+  color: var(--muted);
+  border: 1px solid var(--edge);
+}
+.mlm-announce .ann-close:disabled {
+  display: none;
+}
+.mlm-announce .ann-send {
+  background: #7029d9;
+  color: white;
+  min-width: 120px;
+}
+.mlm-announce .ann-send:enabled:hover {
+  background: #5b21b6;
+}
+@media (max-width: 480px), (max-height: 560px) {
+  .mlm-announce header,
+  .mlm-announce footer,
+  .mlm-announce .ann-scroll {
+    padding: 12px 15px;
+  }
+  .mlm-announce header {
+    padding-bottom: 0;
+  }
+  .mlm-announce h2 {
+    font-size: 20px;
+    margin: 3px 0 9px;
+  }
+  .mlm-announce .ann-choice {
+    gap: 9px;
+    padding: 10px;
+  }
+  .mlm-announce .ann-fields :is(input, textarea) {
+    font-size: 16px;
+  }
+}
+@media (max-height: 460px) {
+  .mlm-announce .ann-audience {
+    display: none;
+  }
+}
+.mlm-announce .ann-audience .ann-target {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: normal;
+}
+dialog.mlm-announce.ann-editing {
+  width: min(840px, 94vw);
+}
+.ann-editing .ann-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 23px;
+}
+.mlm-announce .ann-controls {
+  min-width: 0;
+}
+.mlm-announce .ann-tabs {
+  display: flex;
+  background: var(--tint);
+  padding: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  margin: 15px 0 4px;
+  gap: 4px;
+}
+.mlm-announce .ann-tabs button {
+  cursor: pointer;
+  border-radius: 8px;
+  flex: 1;
+  padding: 9px 4px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.mlm-announce .ann-tabs button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 4px #1413321d;
+}
+.mlm-announce .ann-options {
+  display: flex;
+  gap: 12px;
+}
+.mlm-announce .ann-options label {
+  flex: 1;
+  min-width: 0;
+}
+.mlm-announce .ann-options select {
+  display: block;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  margin-top: 4px;
+  padding: 8px;
+}
+.mlm-announce .ann-preview {
+  position: sticky;
+  top: 0;
+  min-width: 0;
+  text-align: center;
+  align-self: start;
+  user-select: none;
+}
+.mlm-announce .ann-preview-label {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 650;
+  margin: 2px 0 9px;
+}
+.mlm-announce .ann-preview-label span {
+  background: #0aaf78;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.mlm-announce .ann-stage {
+  background: linear-gradient(148deg, #e8edff, #d9def4 55%, #efe7ff);
+  padding: 24px 20px;
+  border-radius: 18px;
+  min-height: 355px;
+  display: grid;
+  place-items: center;
+}
+.mlm-announce .ann-preview > p {
+  font-size: 12px;
+  margin: 10px 3px 0;
+}
+.mlm-announce .ann-sample {
+  border-radius: 19px;
+  color: #172139;
+  background: #fff;
+  overflow: hidden;
+  text-align: left;
+  box-shadow: 0 10px 24px #2a245224;
+  min-width: 0;
+  width: 100%;
+  max-width: 300px;
+  pointer-events: none;
+}
+.mlm-announce .ann-pop-sample {
+  max-width: 258px;
+}
+.mlm-announce .ann-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 86px;
+  background: #eaf1fb;
+}
+.mlm-announce .ann-art img {
+  width: 100%;
+  height: auto;
+  max-height: clamp(150px, 27vh, 240px);
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-touch-callout: none;
+}
+.mlm-announce .ann-tag {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  line-height: 19px;
+  padding: 0 9px;
+  border-radius: 100px;
+  background: #2475dc;
+  color: white;
+  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 750;
+}
+.mlm-announce .ann-tag.premium {
+  color: #633914;
+  background: #ffdc74;
+}
+.mlm-announce .ann-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  line-height: 24px;
+  width: 24px;
+  border-radius: 100%;
+  background: #0009;
+  color: #fff;
+  text-align: center;
+  font-size: 17px;
+}
+.mlm-announce .ann-sample-copy {
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.mlm-announce .ann-sample-copy strong {
+  font-size: 16px;
+}
+.mlm-announce .ann-sample-copy p {
+  font-size: 13px;
+  color: #41495c;
+  white-space: pre-wrap;
+  margin: 5px 0 0;
+}
+.mlm-announce .ann-create {
+  background: #2f80ea;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 11px;
+  text-align: center;
+  margin: 0 14px;
+  padding: 10px;
+}
+.mlm-announce .ann-cancel {
+  font-size: 12px;
+  text-align: center;
+  color: #596178;
+  margin: 12px;
+}
+.mlm-announce .ann-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  color: #485268;
+  font-size: 11px;
+}
+.mlm-announce .ann-brand span {
+  display: grid;
+  place-items: center;
+  color: white;
+  background: #3076dc;
+  border-radius: 50%;
+  width: 21px;
+  height: 21px;
+}
+.mlm-announce .ann-brand small {
+  font-weight: 400;
+  font-size: 11px;
+}
+.mlm-announce .ann-push-sample {
+  padding: 15px;
+}
+.mlm-announce .ann-push-sample .ann-sample-copy {
+  padding: 10px 0 13px;
+}
+.mlm-announce .ann-push-sample .ann-art {
+  border-radius: 12px;
+  overflow: hidden;
+}
+.mlm-announce .ann-push-sample .ann-art img {
+  max-height: 180px;
+}
+@media (max-width: 760px) {
+  dialog.mlm-announce.ann-editing {
+    width: min(456px, 94vw);
+  }
+  .ann-editing .ann-scroll {
+    display: block;
+  }
+  .mlm-announce .ann-preview {
+    position: static;
+    margin-top: 18px;
+    border-top: 1px solid var(--edge);
+    padding-top: 12px;
+  }
+  .mlm-announce .ann-stage {
+    padding: 15px;
+    min-height: 0;
+  }
+}
+@media (max-height: 760px) {
+  .mlm-announce .ann-preview {
+    position: static;
+  }
+}
+@media (max-height: 460px) {
+  .mlm-announce .ann-audience {
+    display: flex;
+    padding: 0 0 5px;
+  }
+  .mlm-announce .ann-audience img,
+  .mlm-announce .ann-audience strong {
+    display: none;
+  }
+}
+.mlm-announce .ann-mode summary {
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.mlm-announce footer .ann-preview-link {
+  display: none;
+  color: var(--accent);
+  margin-right: auto;
+  padding: 0 8px;
+}
+@media (min-width: 761px) {
+  .mlm-announce.ann-editing header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 23px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .ann-editing .ann-audience {
+    margin-left: auto;
+    border: none;
+    padding: 0;
+    max-width: 55%;
+  }
+  .ann-editing .ann-headline {
+    flex-shrink: 0;
+  }
+  .ann-editing h2 {
+    margin-bottom: 0;
+  }
+  .ann-editing .ann-choice {
+    padding: 9px 12px;
+  }
+  .ann-editing .ann-mode {
+    padding: 10px 13px;
+  }
+  .ann-editing .ann-fields label {
+    margin-top: 9px;
+  }
+  .ann-editing .ann-mode button {
+    margin-top: 4px;
+  }
+  .ann-editing .ann-mode strong {
+    font-size: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .mlm-announce footer .ann-preview-link {
+    display: flex;
+  }
+  .mlm-announce .ann-preview {
+    scroll-margin-top: 14px;
+  }
+  .mlm-announce footer {
+    gap: 6px;
+  }
+  .mlm-announce footer button {
+    padding: 0 12px;
+  }
+  .mlm-announce footer .ann-send {
+    min-width: 92px;
+  }
+}
+@media (max-width: 360px) {
+  .mlm-announce footer button {
+    padding: 0 7px;
+    font-size: 13px;
+  }
+}

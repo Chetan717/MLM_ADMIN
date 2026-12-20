@@ -26,7 +26,10 @@ export async function savePopupSettings(session, command) {
   checkAdmin(session);
   const data = await runTransaction(db, async transaction => {
     const snapshot = await transaction.get(ref()); checkAdmin(session);
-    const next = updatePopupCampaign(snapshot.exists() ? snapshot.data() : null, command);
+    const current = validatePopupDocument(snapshot.exists() ? snapshot.data() : null);
+    if (command.requirePublished && (current.revision !== current.publishedRevision || current.revision !== command.baseRevision))
+      throw new Error("Publish pending edits in App Popups first. Your template is saved.");
+    const next = updatePopupCampaign(current, command);
     transaction.set(ref(), { ...next, updatedAt: serverTimestamp() });
     return next;
   });

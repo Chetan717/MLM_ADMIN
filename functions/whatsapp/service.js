@@ -32,6 +32,7 @@ function service({
   const prefs = (phone) => ref("_waPrefs", m.hash(phone));
   const ledger = (phone) => ref("paymentEntitlements", m.hash("live:" + uidFor(phone) + ":app:mlmlive"));
   const queue = (id) => ref("_waJobs", id);
+  const announcements = require("./announcements")({ db, config, prefs, queue, now });
   const userRef = (id) => ref("users", id);
   async function schedule(tx, jobs, pref, phone, account) {
     // Only replace an unclaimed job from an older consent. Never replay a send.
@@ -69,7 +70,27 @@ function service({
     const a = api.account(),
       input = request.data || {},
       action = input.action;
-    ifInvalid(["load", "sync", "save", "pause"].includes(action), "Unknown action.");
+    ifInvalid(
+      ["load", "sync", "save", "pause", "announce", "designSettings"].includes(action),
+      "Unknown action.",
+    );
+    if (action === "designSettings") {
+      const cfg = (await config.get()).data(),
+        rule = cfg?.rules?.design;
+      const ready = !!a && cfg?.account === a.key && rule?.on && rule.template?.category === "MARKETING";
+      return {
+        scope: ready ? cfg.scope : "off",
+        revision: cfg?.revision || "",
+        pilot: cfg?.scope === "pilot" ? cfg.pilot : "",
+        name: rule?.template?.name || "",
+        language: rule?.template?.language || "",
+        body: rule?.template?.body || "",
+      };
+    }
+    if (action === "announce") {
+      await rateLimit("wa_new_design", request.auth.uid, 30, m.HOUR);
+      return announcements.begin(input, a?.key);
+    }
     if (action === "pause") {
       await config.set({ scope: "off", revision: revisions() }, { merge: true });
     }
@@ -155,15 +176,30 @@ function service({
     if (!phone || auth?.uid !== uidFor(phone) || claim.actorType || !(until > now()))
       throw new HttpsError("unauthenticated", "Please sign in again.");
     const { action, enabled, userId } = request.data || {};
-    ifInvalid(["get", "set", "signup"].includes(action), "Unknown action.");
-    if (action === "set") ifInvalid(typeof enabled === "boolean", "Specify your preference.");
+    ifInvalid(["get", "set", "signup", "design"].includes(action), "Unknown action.");
+    if (action === "set" || action === "design")
+      ifInvalid(typeof enabled === "boolean", "Specify your preference.");
     if (action === "signup" || enabled === true) await rateLimit("wa_pref", auth.uid, 20, m.HOUR);
     const prefRef = prefs(phone);
     if (action === "get") {
       const pref = (await prefRef.get()).data();
-      return {
-        enabled: !!pref?.enabled && userMatches((await userRef(pref.userId).get()).data(), phone),
-      };
+      const valid =
+        !!(pref?.enabled || pref?.designs) &&
+        userMatches((await userRef(pref.userId).get()).data(), phone);
+      return { enabled: valid && pref.enabled === true, designs: valid && pref.designs === true };
+    }
+    if (action === "design" && !enabled) {
+      await db.runTransaction(async (tx) => {
+        const p = (await tx.get(prefRef)).data();
+        if (p?.designs)
+          tx.update(prefRef, {
+            designs: false,
+            designRev: revisions(),
+            designPhone: FieldValue.delete(),
+            designUpdatedMs: now(),
+          });
+      });
+      return { designs: false };
     }
     if (action === "set" && !enabled) {
       await db.runTransaction(async (tx) => {
@@ -191,7 +227,26 @@ function service({
     return db.runTransaction(async (tx) => {
       const old = (await tx.get(prefRef)).data(),
         time = now();
-      if (old?.userId === user.id && (signup || old.enabled === true)) return { enabled: old.enabled };
+      const sameUser = old?.userId === user.id;
+      if (action === "design") {
+        if (!sameUser || !old.designs) {
+          tx.set(
+            prefRef,
+            {
+              userId: user.id,
+              designs: true,
+              designRev: revisions(),
+              designPhone: phone,
+              designSince: time,
+              designUpdatedMs: time,
+              designPolicy: "mlmlive-new-templates-v1",
+            },
+            { merge: sameUser },
+          );
+        }
+        return { designs: true };
+      }
+      if (sameUser && ((signup && old.rev) || old.enabled === true)) return { enabled: old.enabled };
       if (signup && old?.source === "STOP" && old.updatedMs >= user.createTime.toMillis())
         return { enabled: false };
       const pref = {
@@ -213,7 +268,7 @@ function service({
           tasks.push(...m.jobs(ent.data().grants, time, false));
         await schedule(tx, tasks, pref, phone, a.key);
       }
-      tx.set(prefRef, pref);
+      tx.set(prefRef, pref, { merge: sameUser });
       return { enabled: true };
     });
   }
@@ -279,12 +334,16 @@ function service({
       };
       if (job.state === "sending") return finish("unknown");
       if (job.state !== "waiting") return null;
+      if (job.event === "designPage") return announcements.page(tx, target, job, a?.key);
       if (!a || job.account !== a.key) return finish("configuration");
       const [cs, ps] = await tx.getAll(config, prefs(job.phone));
       const cfg = cs.data(),
         pref = ps.data();
-      if (!pref?.enabled || pref.userId !== job.userId || pref.rev !== job.rev)
-        return finish("opted_out");
+      const consent =
+        job.event === "design"
+          ? pref?.designs === true && pref.designRev === job.rev && pref.designPhone === job.phone
+          : pref?.enabled && pref.rev === job.rev;
+      if (!consent || pref.userId !== job.userId) return finish("opted_out");
       const when = m.timing(job, cfg?.days || 3, time);
       if (typeof when === "number") {
         tx.update(target, { due: when });
@@ -318,9 +377,16 @@ function service({
         grants = m.activeFor(job, record, time);
         if (!grants.length) return finish("inactive");
       }
+      const extra = job.event === "design" ? await announcements.details(tx, job, cfg) : {};
+      if (!extra) return finish("design_changed");
       let body;
       try {
-        body = m.message(cfg.rules[job.event], m.values(user, profile, grants, purchase), job.phone, id);
+        body = m.message(
+          cfg.rules[job.event],
+          { ...m.values(user, profile, grants, purchase), ...extra },
+          job.phone,
+          id,
+        );
       } catch {
         return finish("missing_data");
       }
@@ -403,8 +469,23 @@ function service({
           await db.runTransaction(async (tx) => {
             const target = prefs(phone),
               old = (await tx.get(target)).data();
-            if (!old?.enabled || (Number(msg.timestamp) + 1) * 1000 < old.sinceMs) return;
-            tx.update(target, { enabled: false, source: "STOP", rev: revisions(), updatedMs: now() });
+            const at = (Number(msg.timestamp) + 1) * 1000 || now();
+            const change = {};
+            if (old?.enabled && at >= old.sinceMs)
+              Object.assign(change, {
+                enabled: false,
+                source: "STOP",
+                rev: revisions(),
+                updatedMs: now(),
+              });
+            if (old?.designs && at >= old.designSince)
+              Object.assign(change, {
+                designs: false,
+                designRev: revisions(),
+                designPhone: FieldValue.delete(),
+                designUpdatedMs: now(),
+              });
+            if (Object.keys(change).length) tx.update(target, change);
           });
         }
         for (const s of v.statuses || []) updates.push(s);

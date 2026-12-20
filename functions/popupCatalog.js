@@ -35,7 +35,7 @@ function publicTemplate(row) {
   if (!graphic || !safeMediaUrl(graphic.suggestionImage || graphic.url || graphic.backgroundVideoUrl)) throw new Error("The selected template's first GraphicsLink needs a valid image / preview.");
   // All these fields already belong to the public template catalog. Do not copy
   // arbitrary document fields, creator details or admin campaign metadata.
-  const keys = ["id", "MainType", "Company", "SelectType", "Subtype", "serial", "ShowCaseForm", "Date", "Active", "Launched"];
+  const keys = ["id", "MainType", "Company", "SelectType", "Subtype", "serial", "templateAccess", "ShowCaseForm", "Date", "Active", "Launched"];
   const result = Object.fromEntries(keys.filter(key => row[key] !== undefined).map(key => [key, row[key]]));
   result.GraphicsLink = row.GraphicsLink.filter(Boolean).slice(0, 20);
   result.type = row.SelectType || row.type || "";
@@ -58,7 +58,23 @@ function buildPopupFeed(source, templates, now = Date.now()) {
     };
     if (!item.title) throw new Error("Every active popup needs a title.");
     if (row.kind === "template") {
-      item.template = publicTemplate(templates.get(String(row.templateId || "")));
+      let template = templates.get(String(row.templateId || ""));
+      if (row.announcementRevision && template && Array.isArray(template.GraphicsLink)) {
+        // A newly announced design may have a disabled first row. Match the active preview used by push.
+        const graphics = template.GraphicsLink.filter(g => g && String(g.active).toLowerCase() !== "false" &&
+          (g.url || g.backgroundVideoUrl) && safeMediaUrl(g.suggestionImage || g.Showcase_url || g.url));
+        if (!graphics.length) throw new Error("The announced template needs an active graphic with a preview.");
+        const scope = template.MainType === "MLM" ? template.Company : "";
+        if (row.announcementGraphic) {
+          if (row.companyId !== scope || row.templateMeta?.MainType !== template.MainType)
+            throw new Error("Template audience changed. Review this popup before publishing.");
+          const index = graphics.findIndex(g => String(g.qualityId || g.id || "") === row.announcementGraphic);
+          if (index < 0) throw new Error("The selected graphic is no longer available.");
+          if (index) graphics.unshift(...graphics.splice(index,1));
+        }
+        template = { ...template, GraphicsLink: graphics.map(g => ({ ...g, suggestionImage: g.suggestionImage || g.Showcase_url || "" })) };
+      }
+      item.template = publicTemplate(template);
       item.companyId = item.template.MainType === "MLM" ? String(item.template.Company || "") : "";
       if (item.template.MainType === "MLM" && !item.companyId) throw new Error("MLM templates must have a company.");
       const first = item.template.GraphicsLink[0];
