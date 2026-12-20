@@ -1,3 +1,4 @@
+import { useDocumentPages } from "../../components/DocumentPages";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { RetainedAdminPanels } from "../../components/RetainedAdminViews.jsx";
 import { useAdminTabUpdates } from "../../Utils/adminTabUpdates.js";
@@ -37,7 +38,7 @@ const GRAPHICS_TYPES = [
   "other",
 ];
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 5;
 
 // Type badge colours
 const TYPE_COLORS = {
@@ -237,6 +238,8 @@ export default function GraphiHome() {
 
   const [activeTab, setActiveTab] = useState("graphics"); // "graphics" | "music"
 
+  const [full, setFull] = useState(false);
+  const docs = useDocumentPages(COLLECTIONS.MLMGRAPHICS,{enabled:!full});
   const [allItems,   setAllItems]   = useState([]);
   const [fetched,    setFetched]    = useState(false);
   const [loading,    setLoading]    = useState(false);
@@ -254,6 +257,7 @@ export default function GraphiHome() {
     try {
       const snap = await getDocs(collection(db, COLLECTIONS.MLMGRAPHICS));
       setAllItems(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setFull(true);
       setFetched(true);
       setCurrentPage(1);
     } catch (err) {
@@ -262,10 +266,7 @@ export default function GraphiHome() {
     } finally { setLoading(false); }
   }, []);
 
-  useAdminTabUpdates('graphics', fetchGraphics, fetched);
-  useEffect(() => {
-        fetchGraphics()
-      }, [fetchGraphics]);
+  useAdminTabUpdates('graphics',full ? fetchGraphics : docs.refresh, full || docs.loaded);
 
   // ── Counts per type ───────────────────────────────────────────────────────
   const counts = useMemo(() => {
@@ -309,13 +310,14 @@ export default function GraphiHome() {
       setDeletingId(id);
       try {
         await deleteDoc(doc(db, "mlmgraphics", id));
+        if (!full) await docs.refresh();
         setAllItems((prev) => prev.filter((i) => i.id !== id));
       } catch (err) {
         console.error(err);
         alert("Delete failed. Please try again.");
       } finally { setDeletingId(null); }
     });
-  }, [requestDelete]);
+  }, [requestDelete, full, docs]);
 
   const handleEdit = useCallback((id) => navigate(`/graphics/edit/${id}`), [navigate]);
 
@@ -338,7 +340,7 @@ export default function GraphiHome() {
               className="flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <ArrowRotateRight className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-              {loading ? "Loading…" : "Refresh"}
+              {loading ? "Loading…" : full ? "Refresh" : "Load all for search"}
             </button>
             <button
               onClick={() => navigate("/graphics/add")}
@@ -392,20 +394,14 @@ export default function GraphiHome() {
             </div>
           )}
 
-          {/* ── Not fetched yet ── */}
-          {!loading && !fetched && !error && (
-            <div className="flex flex-col items-center justify-center py-24 text-center">
-              <div className="w-16 h-16 rounded-2xl bg-violet-50 dark:bg-violet-500/10 flex items-center justify-center mb-4">
-                <Eye className="w-8 h-8 text-violet-400" />
-              </div>
-              <h3 className="text-base font-semibold text-gray-700 dark:text-gray-300 mb-1">No data loaded yet</h3>
-              <p className="text-sm text-gray-400 max-w-xs">
-                Click <span className="font-semibold text-violet-500">Fetch Graphics</span> to load from Firestore.
-              </p>
+          {!full && !loading && <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+              {docs.rows.map(item=><GraphicsCard key={item.id} item={item} onEdit={handleEdit}
+                onDelete={handleDelete} isDeleting={deletingId===item.id} />)}
             </div>
-          )}
-
-          {/* ── After fetch ── */}
+            {docs.loaded && !docs.rows.length && <p>No graphics found.</p>}
+            {docs.nav}
+          </>}
           {fetched && (
             <>
               {/* Count chips */}

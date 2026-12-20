@@ -1,3 +1,5 @@
+import { useDocumentPages } from "../../components/DocumentPages";
+import { useFiveRows } from "../../components/FiveRows";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
@@ -273,8 +275,10 @@ function RoleBadge({ role }) {
 //  AdminManagement
 // ════════════════════════════════════════════════════════════
 export default function AdminManagement() {
-  const [admins,  setAdmins]  = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [allAdmins,setAllAdmins]=useState([]);
+  const [full,setFull]=useState(false);
+  const [listError,setListError]=useState("");
+  const [loading, setLoading] = useState(false);
   const [modal,   setModal]   = useState(null);
   const [saving,  setSaving]  = useState(false);
   const [search,  setSearch]  = useState("");
@@ -289,20 +293,24 @@ export default function AdminManagement() {
   }, []);
   const isMasterAdmin = me.role === "Master Admin";
 
+  const docs=useDocumentPages(COLLECTIONS.ADMINUSER,{enabled:isMasterAdmin && !full,newest:true});
+  const admins=full ? allAdmins : docs.rows;
+  const setAdmins=full ? setAllAdmins : docs.change;
   const fetchAdmins = useCallback(async () => {
     setLoading(true);
     try {
       const q = query(collection(db, COLLECTIONS.ADMINUSER), orderBy("createdAt", "desc"));
       const snap = await getDocs(q);
-      setAdmins(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setAllAdmins(snap.docs.map(d => ({ ...d.data(), id:d.id })));
+      setFull(true);setListError("");
     } catch (err) {
-      console.error(err);
+      setListError("Could not load admins. Try again.");console.error(err);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { fetchAdmins(); }, [fetchAdmins]);
+
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -314,6 +322,7 @@ export default function AdminManagement() {
       a.role?.toLowerCase().includes(q)
     );
   }, [admins, search]);
+  const records=useFiveRows(filtered,search);
 
   const handleSave = useCallback(async (form) => {
     setSaving(true);
@@ -331,7 +340,7 @@ export default function AdminManagement() {
           updatedAt: serverTimestamp(),
         };
         const ref = await addDoc(collection(db, COLLECTIONS.ADMINUSER), payload);
-        setAdmins(prev => [{ id: ref.id, ...payload, createdAt: new Date(), updatedAt: new Date() }, ...prev]);
+        if (!full) await docs.refresh(); else setAdmins(prev => [{ id: ref.id, ...payload, createdAt: new Date(), updatedAt: new Date() }, ...prev]);
       } else {
         const payload = {
           name:      form.name.trim(),
@@ -352,7 +361,7 @@ export default function AdminManagement() {
     } finally {
       setSaving(false);
     }
-  }, [modal, me.id, me.ownerAdminId]);
+  }, [modal, me.id, me.ownerAdminId, full, docs.refresh, setAdmins]);
 
   const { requestDelete, DeleteAuthModal, BlockedToast } = useAdminDeleteGuard();
 
@@ -366,7 +375,7 @@ export default function AdminManagement() {
       setDeleting(admin.id);
       try {
         await deleteDoc(doc(db, COLLECTIONS.ADMINUSER, admin.id));
-        setAdmins(prev => prev.filter(a => a.id !== admin.id));
+        if (!full) await docs.refresh(); else setAdmins(prev => prev.filter(a => a.id !== admin.id));
       } catch (err) {
         console.error(err);
         alert("Delete failed.");
@@ -374,7 +383,7 @@ export default function AdminManagement() {
         setDeleting(null);
       }
     });
-  }, [me.id, requestDelete]);
+  }, [me.id, requestDelete, full, docs.refresh, setAdmins]);
 
   const saveMasterPassword = useCallback(async (password) => {
     setPasswordSaving(true);
@@ -404,7 +413,7 @@ export default function AdminManagement() {
       console.error(err);
       setAdmins(prev => prev.map(a => a.id === admin.id ? { ...a, active: admin.active } : a));
     }
-  }, []);
+  }, [setAdmins]);
 
   if (!isMasterAdmin) {
     return (
@@ -426,7 +435,7 @@ export default function AdminManagement() {
             Admin Management
           </h1>
           <p className="text-sm text-gray-400 mt-0.5">
-            Manage admin users &amp; tab access — {admins.length} user{admins.length !== 1 ? "s" : ""}
+            Manage admin users &amp; tab access {full ? "· "+admins.length+" users" : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -453,6 +462,8 @@ export default function AdminManagement() {
         </div>
       </div>
 
+      {listError && <p role="alert">{listError}</p>}
+      {!full ? <button className="mlm-list-btn" disabled={loading || docs.busy} onClick={fetchAdmins}>Load all for search</button> :
       <div className="relative">
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"><IconSearch /></span>
         <input
@@ -460,15 +471,16 @@ export default function AdminManagement() {
           value={search} onChange={e => setSearch(e.target.value)}
           className="w-full pl-9 pr-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400"
         />
-      </div>
+      </div>}
+      {full ? records.nav : docs.nav}
 
-      {loading && (
+      {(loading || (!full && docs.busy)) && (
         <div className="flex justify-center py-20">
           <div className="w-8 h-8 border-3 border-violet-500 border-t-transparent rounded-full animate-spin" />
         </div>
       )}
 
-      {!loading && (
+      {!loading && (full || !docs.busy) && (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -486,9 +498,9 @@ export default function AdminManagement() {
                       {search ? `No results for "${search}".` : "No admin users yet. Click Add Admin User to create one."}
                     </td>
                   </tr>
-                ) : filtered.map((admin, i) => (
+                ) : records.rows.map((admin, i) => (
                   <tr key={admin.id} className={`hover:bg-gray-50/80 transition-colors ${admin.id === me.id ? "bg-violet-50/40" : ""}`}>
-                    <td className="px-4 py-3 text-gray-400 text-[11px]">{i + 1}</td>
+                    <td className="px-4 py-3 text-gray-400 text-[11px]">{(full ? records.offset : docs.index * 5) + i + 1}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-400 to-indigo-500 flex items-center justify-center text-white font-bold text-xs flex-shrink-0">

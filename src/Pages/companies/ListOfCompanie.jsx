@@ -1,3 +1,4 @@
+import { useFiveRows } from "../../components/FiveRows";
 import { memo, useMemo, useState } from "react";
 import {
   PencilToSquare,
@@ -133,7 +134,7 @@ const CompanyCard = memo(function CompanyCard({ company, onEdit, onDelete, isDel
 });
 
 // ── List wrapper ─────────────────────────────────────────────────────────────
-export default function ListOfCompanie({ companies, onEdit, onDelete, deletingId }) {
+export default function ListOfCompanie({ pageOnly=false, companies, onEdit, onDelete, deletingId }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [sortAsc, setSortAsc] = useState(true); // true = A→Z, false = Z→A
 
@@ -155,12 +156,13 @@ export default function ListOfCompanie({ companies, onEdit, onDelete, deletingId
     return result;
   }, [companies, searchTerm, sortAsc]);
 
+  const page = useFiveRows(pageOnly ? companies : visibleCompanies, searchTerm + sortAsc);
   const hasCompanies = (companies || []).length > 0;
 
   return (
     <div className="flex flex-col gap-4">
       {/* ── Toolbar: search + alphabetical sort ── */}
-      {hasCompanies && (
+      {hasCompanies && !pageOnly && (
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[220px] max-w-sm">
             <Magnifier className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
@@ -225,7 +227,7 @@ export default function ListOfCompanie({ companies, onEdit, onDelete, deletingId
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-          {visibleCompanies.map((company) => (
+          {page.rows.map((company) => (
             <CompanyCard
               key={company.id}
               company={company}
@@ -236,6 +238,7 @@ export default function ListOfCompanie({ companies, onEdit, onDelete, deletingId
           ))}
         </div>
       )}
+      {page.nav}
     </div>
   );
 }

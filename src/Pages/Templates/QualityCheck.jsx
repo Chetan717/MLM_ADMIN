@@ -17,7 +17,7 @@ const FLAGS = {
   issue: { label: "Issue", desc: "Has a problem" },
 };
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 5;
 
 const FLAG_STYLES = {
   ok:    "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20",

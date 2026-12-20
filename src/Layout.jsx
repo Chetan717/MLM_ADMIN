@@ -6,14 +6,11 @@ import { adminNavigationId } from "./Utils/adminPageState.js";
 
 const PAGE_LABELS = {
   dashboard:     "Dashboard",
-  analytics:     "Analytics",
-  users:         "Users",
-  orders:        "Orders",
-  payments:      "Payments",
+  payments:      "Razorpay Payments",
   plans:         "App Plans",
-  projects:      "Projects",
-  notifications: "Notifications",
-  settings:      "Settings",
+  notifications: "App Notifications",
+  whatsapp: "WhatsApp Messaging",
+  "video-editing": "Video Editing Service",
   taskmanagement: "Task Management",
   templates:     "Templates",
   companies:     "Companies",
@@ -28,20 +25,14 @@ const PAGE_LABELS = {
   popups:        "App Popups",
   security:      "Login Activity",
   delete_requests: "Delete Requests",
-  logout:        "Logout",
 };
 
 export default function Layout({ children }) {
   const { pathname } = useLocation();
   const [collapsed,   setCollapsed]   = useState(false);
   const [mobileOpen,  setMobileOpen]  = useState(false);
-  const [darkMode,    setDarkMode]    = useState(false);
+  
   const active = adminNavigationId(pathname);
-
-  // Toggle dark class on <html>
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", darkMode);
-  }, [darkMode]);
 
   // Auto-close mobile sidebar on resize → desktop
   useEffect(() => {
@@ -53,9 +44,10 @@ export default function Layout({ children }) {
   }, []);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-gray-50 dark:bg-[#080b10]">
+    <div className="flex h-screen h-[100dvh] overflow-hidden bg-gray-50 dark:bg-[#080b10]">
       <Sidebar
         collapsed={collapsed}
+        setCollapsed={setCollapsed}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
         active={active}
@@ -66,8 +58,6 @@ export default function Layout({ children }) {
           collapsed={collapsed}
           setCollapsed={setCollapsed}
           setMobileOpen={setMobileOpen}
-          darkMode={darkMode}
-          setDarkMode={setDarkMode}
           activeLabel={PAGE_LABELS[active] ?? "Dashboard"}
         />
         <div className="flex-1 overflow-y-auto">

@@ -1,3 +1,4 @@
+import { BrowseRecords } from "../../components/DocumentPages";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router";
@@ -391,7 +392,7 @@ export default function TemplateHome() {
             className="flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <ArrowRotateRight className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-            {loading ? "Loading…" : "Refresh"}
+            {loading ? "Loading…" : fetched ? "Refresh" : "Load full list"}
           </button>
 
           {fetched && (
@@ -462,17 +463,11 @@ export default function TemplateHome() {
         </div>
       )}
 
-      {!loading && !fetched && !error && (
-        <div className="flex flex-col items-center justify-center py-24 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-violet-50 dark:bg-violet-500/10 flex items-center justify-center mb-4">
-            <Folder className="w-8 h-8 text-violet-400" />
-          </div>
-          <h3 className="text-base font-semibold text-gray-700 dark:text-gray-300 mb-1">No data loaded yet</h3>
-          <p className="text-sm text-gray-400 max-w-xs">
-            Click <span className="font-semibold text-violet-500">Refresh</span> to load templates from Firestore.
-          </p>
-        </div>
-      )}
+      {!loading && !fetched && !error && <>
+        <BrowseRecords mode="templates" heading="Browse templates"
+          onEdit={canOperation ? id=>navigate("/templates/edit/"+id) : undefined} />
+        <p className="text-sm text-gray-500">Load the full list for company filters, quality checks, sorting, bulk actions and export.</p>
+      </>}
 
       {fetched && (
         <>

@@ -1,3 +1,4 @@
+import { useDocumentPages } from "../../components/DocumentPages";
 import { useState, useCallback, useEffect } from "react";
 import {
   collection,
@@ -272,10 +273,8 @@ function MusicCard({ item, onEdit, onDelete, isDeleting }) {
 }
 
 export default function MusicTab() {
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [fetched, setFetched] = useState(false);
-  const [fetchError, setFetchError] = useState(null);
+  const docs=useDocumentPages(COLLECTIONS.MUSIC);
+  const {rows:items,busy:loading,loaded:fetched,error:fetchError,refresh:fetchMusic,change:setItems}=docs;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
@@ -291,25 +290,6 @@ export default function MusicTab() {
     setSuccessMsg(msg);
     setTimeout(() => setSuccessMsg(null), 3000);
   };
-
-  const fetchMusic = useCallback(async () => {
-    setLoading(true);
-    setFetchError(null);
-    try {
-      const snap = await getDocs(collection(db, COLLECTIONS.MUSIC));
-      setItems(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      setFetched(true);
-    } catch (err) {
-      console.error(err);
-      setFetchError("Failed to load music. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchMusic();
-  }, [fetchMusic]);
 
   const handleOpenAdd = () => {
     setEditItem(null);
@@ -359,10 +339,7 @@ export default function MusicTab() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        setItems((prev) => [
-          ...prev,
-          { id: docRef.id, Name_Music: form.Name_Music.trim(), Url: form.Url.trim(), Active: form.Active },
-        ]);
+        await fetchMusic();
         showSuccess("Music added successfully.");
       }
       setModalOpen(false);
@@ -383,7 +360,7 @@ export default function MusicTab() {
       setDeletingId(target.id);
       try {
         await deleteDoc(doc(db, COLLECTIONS.MUSIC, target.id));
-        setItems((prev) => prev.filter((i) => i.id !== target.id));
+        await fetchMusic();
         showSuccess("Music deleted.");
       } catch (err) {
         console.error(err);
@@ -489,6 +466,7 @@ export default function MusicTab() {
           </div>
         )}
 
+        {docs.nav}
         {!loading && items.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {items.map((item) => (

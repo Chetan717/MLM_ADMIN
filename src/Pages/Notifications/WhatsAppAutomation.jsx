@@ -1,5 +1,6 @@
+import { useFiveRows } from "../../components/FiveRows";
 import {alerts} from "../../Utils/cloudAlerts";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 const call = alerts("panelWhatsApp", { timeout: 175000 });
 const labels = {
@@ -162,17 +163,23 @@ function Rule({ event, row, options, fields, update, days, setDays }) {
   );
 }
 export default function WhatsAppAutomation() {
-  const [open, setOpen] = useState(false),
+  const [open, setOpen] = useState(true),
     [server, setServer] = useState(null),
     [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(""),
     [feedback, setFeedback] = useState(null),
     [dirty, setDirty] = useState(false);
+  const recent = useFiveRows(server?.recent || []);
   const edit = (patch) => {
     setDraft((old) => ({ ...old, ...patch }));
     setFeedback(null);
     setDirty(true);
   };
+  // Delay a single mount request so StrictMode can cancel the trial mount.
+  useEffect(() => {
+    const timer = setTimeout(() => void run("load"), 0);
+    return () => clearTimeout(timer);
+  }, []);
   async function run(action) {
     if (busy) return;
     if (
@@ -354,9 +361,9 @@ export default function WhatsAppAutomation() {
           )}
           {server && (
             <div className="mt-5 border-t pt-4">
-              <h3 className="font-semibold">Latest 5 updates</h3>
-              {!server.recent.length && <p className="mt-2 text-sm">No messages processed yet.</p>}
-              {server.recent.map((row, i) => (
+              <h3 className="font-semibold">Recent updates</h3>
+              {!recent.rows.length && <p className="mt-2 text-sm">No messages processed yet.</p>}
+              {recent.rows.map((row, i) => (
                 <div key={i} className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   <span>{labels[row.event]}</span>
                   <span>{row.number}</span>
@@ -366,6 +373,7 @@ export default function WhatsAppAutomation() {
                   <span className="ml-auto text-xs">{time(row.ms)}</span>
                 </div>
               ))}
+              {recent.nav}
               <p className="mt-2 text-xs">
                 Accepted means Meta received the request. Delivery updates require the messages webhook.
               </p>

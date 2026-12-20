@@ -5,7 +5,7 @@ import { Pagination } from "./TempHome";
 
 import { browserTemplateStorage, moveTemplateId, orderTemplateRows, readTemplateListPreferences, writeTemplateListPreferences } from "./templateListPreferences.js";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 5;
 const toolButton = "px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-semibold disabled:opacity-40 hover:bg-violet-50 dark:hover:bg-gray-800";
 
 function RecentBadge({ change }) {

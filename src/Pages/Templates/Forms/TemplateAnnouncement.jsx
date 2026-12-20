@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, CircleCheck, Comment, Display, PaperPlane } from "@gravity-ui/icons";
+import { useNavigate } from "react-router";
 import { useAdminAuth } from "../../../Auth/AdminAuthContext";
 import { alertInfo, getWhatsAppMode, sendAlert } from "./templateAlerts";
 import "./TemplateAnnouncement.css";
@@ -90,8 +91,9 @@ function LivePreview({ channel, draft, template, image }) {
   );
 }
 
-export default function TemplateAnnouncement({ template, companyName, onDone }) {
+export default function TemplateAnnouncement({ template, companyName, onDone, onRepair }) {
   const { session } = useAdminAuth();
+  const navigate = useNavigate();
   const info = alertInfo(template, session);
   const box = useRef(null),
     lock = useRef(false),
@@ -243,9 +245,13 @@ export default function TemplateAnnouncement({ template, companyName, onDone }) 
       <section className="ann-scroll">
         <div className="ann-controls">
           {info.block ? (
-            <p role="alert" className="ann-warn">
-              {info.block}
-            </p>
+            <div role="alert" className="ann-warn">
+              <p>{info.block}</p>
+              <button type="button" className="mt-2 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white"
+                onClick={() => onRepair ? onRepair() : navigate("/templates/edit/" + encodeURIComponent(template.id) + "?notify=1", { replace:true })}>
+                Edit graphics &amp; retry
+              </button>
+            </div>
           ) : (
             <p className="ann-help">Select one or more channels.</p>
           )}
@@ -296,7 +302,7 @@ export default function TemplateAnnouncement({ template, companyName, onDone }) 
               ) : wa?.error ? (
                 <div>
                   <span className="ann-err">{wa.error}</span>
-                  <a href="/notifications" target="_blank" rel="noopener noreferrer">Open App Notifications ↗</a>
+                  <a href="/notifications/whatsapp" target="_blank" rel="noopener noreferrer">Open WhatsApp Messaging ↗</a>
                 </div>
               ) : (
                 <>
@@ -365,7 +371,7 @@ export default function TemplateAnnouncement({ template, companyName, onDone }) 
                     >
                       {info.choices.map((g, i) => (
                         <option key={i} value={String(g.qualityId || g.id)}>
-                          Graphic {i + 1}
+                          Graphic {template.GraphicsLink.indexOf(g) + 1}
                         </option>
                       ))}
                     </select>

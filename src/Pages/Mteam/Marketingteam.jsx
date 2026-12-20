@@ -1,3 +1,4 @@
+import { useFiveRows } from "../../components/FiveRows";
 import { marketingAction } from "../../Utils/marketingManagement";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -159,6 +160,7 @@ export default function MarketingTeam() {
     if (!needle) return ordered;
     return ordered.filter(member => [member.name, member.loginEmail, member.mobile, member.referCode, member.parentName].some(value => String(value || "").toLowerCase().includes(needle)));
   }, [ordered, search]);
+  const records = useFiveRows(filtered,search);
 
   const saved = async text => { setEditing(undefined); setStatus({ type: "ok", text }); await load(); };
   const savePassword = async password => {
@@ -204,7 +206,7 @@ export default function MarketingTeam() {
           <table className="w-full min-w-[1050px] text-left text-sm">
             <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-gray-800/70"><tr>{["Member", "Login Email", "Mobile", "Parent", "Commission", "Parent Bonus", "Coupon / Refer", "Password", "Status", "Actions"].map(title => <th key={title} className="px-4 py-3">{title}</th>)}</tr></thead>
             <tbody className="divide-y dark:divide-gray-800">
-              {filtered.map(member => <tr key={member.id} className="hover:bg-gray-50/70 dark:hover:bg-gray-800/30">
+              {records.rows.map(member => <tr key={member.id} className="hover:bg-gray-50/70 dark:hover:bg-gray-800/30">
                 <td className="px-4 py-3"><div style={{ paddingLeft: `${Math.min(Number(member.level || 0), 6) * 14}px` }}><div className="font-bold">{member.level ? "↳ " : ""}{member.name}</div><div className="text-xs text-gray-400">Level {member.level || 0}</div></div></td>
                 <td className="px-4 py-3">{member.loginEmail ? <span>{member.loginEmail}</span> : <span className="font-semibold text-red-500">Email required</span>}</td>
                 <td className="px-4 py-3 text-gray-500">{member.mobile}</td>
@@ -233,6 +235,7 @@ export default function MarketingTeam() {
           </table>
         </div>
       </div>
+      {records.nav}
       {passwordTarget && <PasswordChangeModal
         key={passwordTarget.id}
         title={`${passwordTarget.passwordConfigured ? "Change" : "Set"} Marketing Password`}

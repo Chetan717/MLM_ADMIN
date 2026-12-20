@@ -1,3 +1,5 @@
+import { prepareGraphic, availableGraphics } from "./graphicReadiness";
+import { TemplateTools, useGraphicsEditor } from "./TemplateTools";
 import TemplateAnnouncement from "./TemplateAnnouncement";
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import useUnsavedFormGuard from "../../../Utils/useUnsavedFormGuard";
@@ -12,7 +14,7 @@ import { premiumGraphicError } from "../Constant";
 import AchievementEntries, { achievementUploadPending, templateWithSavedAchievements } from "./AchievementEntries";
 import ImageUploadInput from "../../../Utils/Imageuploadinput";
 import { COLLECTIONS } from "../../../collections";
-import { rememberTemplateChange } from "../../../Utils/adminTemplateReads";
+import { readAdminCompanies, rememberTemplateChange } from "../../../Utils/adminTemplateReads";
 import {
   GraphicsLinksField,
   inputCls,
@@ -99,13 +101,14 @@ function ShowHideRadio({ value, onChange }) {
 export default function AddTemplate() {
   const navigate = useNavigate();
   const [templateId] = useState(() => doc(collection(db, COLLECTIONS.MLMTEMPLATE)).id);
-  const [form,    setForm]    = useState(FORM_DEFAULTS);
+  const [form,    setForm]    = useState(() => ({...FORM_DEFAULTS, GraphicsLink:[emptyGraphicsLink()]}));
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState(null);
   const [success, setSuccess] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const saving = useRef(false);
   const [notice, setNotice] = useState(null);
+  const editor = useGraphicsEditor(setForm);
   const unsavedGuard = useUnsavedFormGuard({ form, ready: !notice, saving: loading, saved: success && !notice });
 
   const setField   = useCallback((key) => (val) => setForm((p) => ({ ...p, [key]: val })), []);
@@ -123,10 +126,10 @@ export default function AddTemplate() {
     }
     let cancelled = false;
     setCompaniesLoading(true);
-    getDocs(collection(db, COLLECTIONS.MLMCOMP))
-      .then((snap) => {
+    readAdminCompanies()
+      .then((rows) => {
         if (!cancelled)
-          setCompanies(snap.docs.map((d) => ({ id: d.id, name: d.data().name || d.data().companyName || d.id })));
+          setCompanies(rows.map(d => ({ id: d.id, name: d.name || d.companyName || d.id })));
       })
       .catch(console.error)
       .finally(() => { if (!cancelled) setCompaniesLoading(false); });
@@ -149,8 +152,14 @@ export default function AddTemplate() {
     e.preventDefault();
     if (saving.current || success) return;
     if (aiBusy) { setError("Wait for AI generation to finish."); return; }
+    if (editor.pending) { setError("Wait for uploads to finish."); return; }
     const graphicError = premiumGraphicError(form);
-    if (graphicError) { setError(graphicError); return; }
+    if (graphicError) {
+      const number = Number(graphicError.match(/Graphic (\d+)/)?.[1]);
+      if (number) editor.ref.current?.select(number - 1);
+      setError(graphicError);
+      return;
+    }
     if (achievementUploadPending(form)) { setError("Wait for the achievement designs to finish uploading."); return; }
     if (!form.MainType || !form.SelectType) { setError("Main Type and Select Type are required."); return; }
     if (form.MainType === "MLM" && !form.Company?.trim()) { setError("Choose a company for this MLM template."); return; }
@@ -159,7 +168,7 @@ export default function AddTemplate() {
     setLoading(true); setError(null);
     try {
       const cleanGraphics = form.GraphicsLink.map(({ _key, ...rest }) => ({
-        ...rest, id: Number(rest.id) || 0, bannerId: rest.bannerId || "", incmNameId: Number(rest.incmNameId) || 0,
+        ...prepareGraphic(rest, form.Showcase_url), id: Number(rest.id) || 0, bannerId: rest.bannerId || "", incmNameId: Number(rest.incmNameId) || 0,
       }));
       const fields = templateWithSavedAchievements(form);
       await setDoc(doc(db, COLLECTIONS.MLMTEMPLATE, templateId), {
@@ -177,10 +186,10 @@ export default function AddTemplate() {
       saving.current = false;
       setError("Failed to save template. Please try again.");
     } finally { setLoading(false); }
-  }, [form, success, templateId, aiBusy]);
+  }, [form, success, templateId, aiBusy, editor.pending, editor.ref]);
 
   return (
-    <div className="p-4 md:p-6 max-w-2xl mx-auto space-y-6">
+    <div className="p-4 md:p-6 max-w-[1320px] mx-auto space-y-5">
       {notice ? (
         <TemplateAnnouncement template={notice}
           companyName={companies.find(c => c.id === notice.Company)?.name}
@@ -201,9 +210,18 @@ export default function AddTemplate() {
       </div>
 
 
-      {error   && <div className="flex items-center gap-3 p-4 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-red-600 dark:text-red-400 text-sm"><TriangleThunderbolt className="w-4 h-4 flex-shrink-0" />{error}</div>}
 
-      <form data-admin-edit-form="true" onSubmit={handleSubmit} className="space-y-5">
+
+      <form data-admin-edit-form="true" onSubmit={handleSubmit} className="gl-form" onKeyDown={event => {
+            if (event.key === "Enter" && event.target.type === "url") {
+              event.preventDefault();
+              if (event.target.reportValidity()) event.target.blur();
+            }
+          }}>
+          <TemplateTools editor={editor} count={form.GraphicsLink.length} error={error}
+            editing={false} disabled={aiBusy || loading || success || achievementUploadPending(form) || editor.pending > 0} saving={loading} />
+          <div className="gl-columns">
+          <div className="gl-details space-y-4">
 
         {/* Type config */}
         <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5 space-y-4">
@@ -272,11 +290,11 @@ export default function AddTemplate() {
           <div className="flex items-center gap-2 mb-1"><Eye className="w-4 h-4 text-violet-500" /><h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Showcase Images</h2></div>
           <div className="flex flex-col gap-1.5">
             <FieldLabel required>Showcase Image URL</FieldLabel>
-            <ImageUploadInput value={form.Showcase_url} onChange={setField("Showcase_url")} storagePath={`templates/${templateId}/showcase`} provider="r2" placeholder="Paste URL or click ↑ to upload showcase image" />
+            <ImageUploadInput onUploadStateChange={editor.track} value={form.Showcase_url} onChange={setField("Showcase_url")} storagePath={`templates/${templateId}/showcase`} provider="r2" placeholder="Paste URL or click ↑ to upload showcase image" />
           </div>
           <div className="flex flex-col gap-1.5">
             <FieldLabel>Form Showcase Image URL</FieldLabel>
-            <ImageUploadInput value={form.ShowCaseForm} onChange={setField("ShowCaseForm")} storagePath={`templates/${templateId}/showcase-form`} provider="r2" placeholder="Paste URL or click ↑ to upload form showcase image" />
+            <ImageUploadInput onUploadStateChange={editor.track} value={form.ShowCaseForm} onChange={setField("ShowCaseForm")} storagePath={`templates/${templateId}/showcase-form`} provider="r2" placeholder="Paste URL or click ↑ to upload form showcase image" />
             <p className="text-xs text-gray-400">Used as the in-app form background / preview image</p>
           </div>
         </div>
@@ -293,12 +311,18 @@ export default function AddTemplate() {
         </div>
 
         {/* Graphics Links — passes selType so conditions work */}
-        <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5">
+        </div>
+          <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5">
           <GraphicsLinksField
             items={form.GraphicsLink}
             onAiBusyChange={setAiBusy}
             aiContextKey={JSON.stringify([form.MainType, form.SelectType, form.Subtype, form.Company, form.Date])}
-            onChange={setField("GraphicsLink")}
+            onChange={editor.change}
+                busy={aiBusy || loading || success || achievementUploadPending(form) || editor.pending > 0}
+                trackUpload={editor.track}
+                editorRef={editor.ref}
+                showcase={form.Showcase_url}
+                issue={availableGraphics({...form, GraphicsLink:form.GraphicsLink.map(row => prepareGraphic(row, form.Showcase_url))}).block}
             selType={form.SelectType}
             storageBasePath={`templates/${templateId}`}
             uploadProvider="r2"
@@ -309,9 +333,10 @@ export default function AddTemplate() {
           </p>
         </div>
 
-        <div className="flex items-center justify-end gap-3 pt-1">
+        </div>
+          <div className="gl-bottom flex items-center justify-end gap-3">
           <button type="button" onClick={() => unsavedGuard.requestLeave("/templates")} className="px-5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">Cancel</button>
-          <button type="submit" disabled={aiBusy || loading || success || achievementUploadPending(form)} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
+          <button type="submit" disabled={aiBusy || loading || success || achievementUploadPending(form) || editor.pending > 0} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
             {loading && <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
             {loading ? "Saving…" : "Save Template"}
           </button>

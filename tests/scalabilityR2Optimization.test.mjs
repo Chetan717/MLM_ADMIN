@@ -40,10 +40,16 @@ test('Admin heavy tabs do not automatically issue full Firestore collection read
   assert.doesNotMatch(reports, /useEffect\(\(\) => \{ fetchAll\(\); \}/);
   assert.doesNotMatch(companies, /useEffect\(\(\) => \{\s*fetchCompanies\(\)/);
   assert.doesNotMatch(leads, /useEffect\(\(\) => \{ fetchAll\(\); \}/);
-  assert.match(leads, />Fetch User Leads</);
-  assert.match(companies, /Fetch Companies/);
-  assert.match(templates, /Click <span className="font-semibold text-violet-500">Refresh/);
-  assert.match(reports, /Fetch Template Data/);
+  assert.match(leads, />Load full leads report</);
+  assert.match(companies, /Load all for search/);
+  assert.match(templates, /Load full list/);
+  assert.match(reports, /Load full report for analysis and export/);
+  for (const page of [templates, reports, leads]) assert.match(page, /<BrowseRecords /);
+  assert.match(companies, /useDocumentPages\(/);
+  const paging = source('src/components/DocumentPages.jsx');
+  assert.match(paging, /startAfter\(after\)/);
+  assert.match(paging, /limit\(PAGE_SIZE\)/);
+  assert.match(source('src/components/FiveRows.jsx'), /const PAGE_SIZE = 5;/);
 });
 
 test('Catalog version is published no-store and functions use custom CDN domain', () => {

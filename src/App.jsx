@@ -27,6 +27,7 @@ import Notifications from "./Pages/Notifications/Notifications";
 import DeleteRequests from "./Pages/DeleteRequests";
 import { lazy, Suspense } from "react";
 
+const WhatsAppAutomation = lazy(() => import("./Pages/Notifications/WhatsAppAutomation"));
 const ExpenseManager = lazy(() => import("./Pages/ExpenseManager/ExpenseManager"));
 const PopupManagement = lazy(() => import("./Pages/Popups/PopupManagement"));
 const Payments = lazy(() => import("./Pages/Payments/Payments"));
@@ -37,7 +38,17 @@ import { useAdminAuth } from "./Auth/AdminAuthContext";
 import { adminWorkspaceKey } from "./Utils/adminPageState.js";
 import { RetainedAdminRoutes } from "./components/RetainedAdminViews.jsx";
 
+function WhatsAppPage() {
+  const { session } = useAdminAuth();
+  if (!isMaster(session)) return <Navigate to="/" replace />;
+  return <main className="mx-auto max-w-6xl p-4 md:p-8">
+    <h1 className="mb-5 text-2xl font-bold dark:text-white">WhatsApp Messaging</h1>
+    <WhatsAppAutomation />
+  </main>;
+}
+
 const ADMIN_PAGES = [
+  { path: "/notifications/whatsapp", element: <WhatsAppPage /> },
   { path: "/video-editing", element: <VideoTeam admin /> },
   { path: "/plans", element: <AppPlans /> },
   { path: "/payments", element: <Payments /> },

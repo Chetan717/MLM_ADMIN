@@ -172,7 +172,7 @@ export default function VideoTeam({ admin = false }) {
 const emptyFilters = {
   filter: "",
   value: "",
-  size: 10,
+  size: 5,
   archived: false,
   from: "",
   to: "",
@@ -245,7 +245,12 @@ function Panel({ admin, user }) {
     if(more && !result.rows.length && !result.cursor) {
       const pages=cachedPages.map((p,i)=>i===pageIndex?{...p,cursor:null}:p);setCachedPages(pages);page(null);return;
     }
-    const pages = more ? [...cachedPages,result] : [result];
+    // Legacy runners return ten. Keep their cursor intact and split the response locally.
+    const groups = [];
+    for (let i=0;i<result.rows.length;i+=5)
+      groups.push({rows:result.rows.slice(i,i+5),cursor:i+5 >= result.rows.length ? result.cursor : null});
+    if (!groups.length) groups.push(result);
+    const pages = more ? [...cachedPages,...groups] : groups;
     setCachedPages(pages);showPage(more?pageIndex+1:0,pages);
   }
   async function refresh(f = applied) {

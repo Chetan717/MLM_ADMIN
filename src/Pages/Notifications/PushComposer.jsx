@@ -1,3 +1,4 @@
+import { useFiveRows } from "../../components/FiveRows";
 import {alerts} from "../../Utils/cloudAlerts";
 import { useEffect, useMemo, useState } from "react";
 import SearchableSelect from "../../components/SearchableSelect";
@@ -31,7 +32,7 @@ function DesignPicker({ value, patch, daily }) {
   const { type, mainType, company, picks } = value;
   const [date, setDate] = useState(today);
   const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(12);
+
   const [catalog, setCatalog] = useState({});
   const [retry, setRetry] = useState(0);
   const [companies, setCompanies] = useState([]);
@@ -47,7 +48,7 @@ function DesignPicker({ value, patch, daily }) {
   useEffect(() => {
     if (mainType === "MLM" && !company) { setCatalog({ key, items: [] }); return; }
     let alive = true;
-    setQuery(""); setLimit(12);
+    setQuery("");
     const cached = cache.get(key);
     if (!cached || cached.until < Date.now()) {
       if (cache.size >= 8) cache.delete(cache.keys().next().value);
@@ -64,6 +65,7 @@ function DesignPicker({ value, patch, daily }) {
   const items = catalog.key === key ? catalog.items : null;
   const filtered = (items || []).filter(o => (!company || o.company === company) &&
     [o.label, o.graphic, o.template].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const records=useFiveRows(filtered,JSON.stringify([key,query,company]));
   const select = item => {
     const pick = { template: item.template, graphic: item.graphic };
     if (!daily) return patch({ picks: [pick] });
@@ -117,9 +119,9 @@ function DesignPicker({ value, patch, daily }) {
           <>
             <input type="search" aria-label="Find design" placeholder="Search subtype or graphic ID"
               className={input} value={query} onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }}
-              onChange={e => { setQuery(e.target.value); setLimit(12); }} />
+              onChange={e => { setQuery(e.target.value); }} />
             <div className="mt-3 grid max-h-72 grid-cols-3 gap-2 overflow-y-auto p-1">
-              {filtered.slice(0, limit).map(item => {
+              {records.rows.map(item => {
                 const checked = picks.some(p => same(p, item));
                 return <button type="button" key={item.template + ":" + item.graphic} aria-pressed={checked}
                   title={item.label + " · " + item.graphic} disabled={!checked && picks.length >= 50}
@@ -134,8 +136,7 @@ function DesignPicker({ value, patch, daily }) {
               })}
             </div>
             {!filtered.length && <p className={muted}>No matching published graphics.</p>}
-            {filtered.length > limit && <button type="button" onClick={() => setLimit(n => n+24)}
-              className="mt-2 text-xs font-semibold text-violet-600">Show more · {filtered.length - limit} remaining</button>}
+            {records.nav}
           </>}
       </div>
     </div>

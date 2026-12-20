@@ -14,7 +14,7 @@ import { db } from '../../../Firebase'
 import { COLLECTIONS } from "../../collections";
 import { useAdminDeleteGuard } from "../../Utils/AdminDeleteGuard";
 
-const PAGE_SIZE = 6
+const PAGE_SIZE = 5
 
 // ── icons (inline SVG to avoid extra deps) ──────────────────────────────────
 const Icon = {

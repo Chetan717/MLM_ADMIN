@@ -1,3 +1,4 @@
+import { useFiveRows } from "../../components/FiveRows";
 import PaymentCleanup from "./PaymentCleanup";
 import PaymentReview, { RepairCredits } from "./PaymentReview";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -38,6 +39,7 @@ export default function Payments() {
     session?.role === "Master Admin" ||
     session?.assigntab?.includes("userdashboard");
   const master = session?.role === "Master Admin";
+  const records = useFiveRows(data.items,status);
   const load = useCallback(
     async (cursor = null, force = false) => {
       if (!authorized) return;
@@ -52,7 +54,8 @@ export default function Payments() {
           async () => (await overview(query)).data,
           { force },
         );
-        if (run === generation.current)
+        if (run === generation.current) {
+          if (cursor && next.items.length) records.setPage(n=>n+1);
           setData((previous) => ({
             ...next,
             review: next.review ?? previous.review,
@@ -65,6 +68,7 @@ export default function Payments() {
                 ]
               : next.items,
           }));
+        }
       } catch (error) {
         if (run === generation.current)
           setError(error.message || "Payment data could not load.");
@@ -231,7 +235,7 @@ export default function Payments() {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-            {data.items.map((row) => (
+            {records.rows.map((row) => (
               <tr key={row.id}>
                 <td className="px-4 py-3">
                   <p>{formatDate(row.createdAtMs)}</p>
@@ -291,7 +295,8 @@ export default function Payments() {
           </tbody>
         </table>
       </div>
-      {data.cursor && (
+      {records.nav}
+      {data.cursor && records.offset+5 >= data.items.length && (
         <button
           disabled={loading}
           onClick={() => load(data.cursor)}

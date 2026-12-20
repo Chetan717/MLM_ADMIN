@@ -1,3 +1,6 @@
+import TemplateAnnouncement from "./TemplateAnnouncement";
+import { prepareGraphic, availableGraphics } from "./graphicReadiness";
+import { TemplateTools, useGraphicsEditor } from "./TemplateTools";
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import useUnsavedFormGuard from "../../../Utils/useUnsavedFormGuard";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -17,7 +20,7 @@ import ImageUploadInput from "../../../Utils/Imageuploadinput";
 import { useAdminDeleteGuard } from "../../../Utils/AdminDeleteGuard";
 import { getAdminSession } from "../../../Utils/adminSession";
 import { COLLECTIONS } from "../../../collections";
-import { rememberTemplateChange, rememberAdminRow } from "../../../Utils/adminTemplateReads";
+import { readAdminCompanies, rememberTemplateChange, rememberAdminRow } from "../../../Utils/adminTemplateReads";
 import {
   GraphicsLinksField,
   inputCls,
@@ -189,7 +192,10 @@ function QualityStatusModal({ onConfirm, onCancel, issueCount }) {
 }
 
 const normaliseGraphics = (arr) =>
-  (arr || []).map((item) => ({ ...emptyGraphicsLink(), ...item, _key: uid() }));
+  (arr || []).map((item) => {
+    const defaults = emptyGraphicsLink();
+    return { ...defaults, ...item, qualityId:item?.qualityId || defaults.qualityId, _key:uid() };
+  });
 
 export default function EditTemplate() {
   const { id }             = useParams();
@@ -212,6 +218,9 @@ export default function EditTemplate() {
   const [showDelete,    setShowDelete]    = useState(false);
   const [error,         setError]         = useState(null);
   const [success,       setSuccess]       = useState(false);
+  const notifyAfterSave = useRef(false);
+  const [notice, setNotice] = useState(null);
+  const editor = useGraphicsEditor(setForm);
   const unsavedGuard = useUnsavedFormGuard({ form, ready: Boolean(form) && !fetchLoading, saving: saveLoading, saved: success });
 
   // ── Quality check data ────────────────────────────────────────────────────
@@ -300,10 +309,10 @@ export default function EditTemplate() {
     if (form?.MainType !== "MLM") { setCompanies([]); return; }
     let cancelled = false;
     setCompaniesLoading(true);
-    getDocs(collection(db, COLLECTIONS.MLMCOMP))
-      .then((snap) => {
+    readAdminCompanies()
+      .then((rows) => {
         if (!cancelled)
-          setCompanies(snap.docs.map((d) => ({ id: d.id, name: d.data().name || d.id })));
+          setCompanies(rows.map(d => ({ id: d.id, name: d.name || d.companyName || d.id })));
       })
       .catch(console.error)
       .finally(() => { if (!cancelled) setCompaniesLoading(false); });
@@ -347,7 +356,7 @@ export default function EditTemplate() {
     setError(null);
     try {
       const cleanGraphics = formData.GraphicsLink.map((item) => {
-        const rest = { ...item };
+        const rest = prepareGraphic(item, formData.Showcase_url);
         delete rest._key;
         return {
           ...rest,
@@ -402,7 +411,9 @@ export default function EditTemplate() {
       rememberAdminRow(COLLECTIONS.TEMPLATEQUALITY, id, { ...qualityRecord, updatedAt: new Date() });
       if (subtypeRecord) rememberAdminRow(COLLECTIONS.TEMPLATEQUALITY, subtypeRecordId, { ...subtypeRecord, updatedAt: new Date() });
       setSuccess(true);
-      setTimeout(() => navigate("/templates"), 1200);
+      if (notifyAfterSave.current) {
+        setNotice({ ...formData, id, GraphicsLink:cleanGraphics });
+      } else setTimeout(() => navigate("/templates"), 1200);
     } catch (err) {
       console.error(err);
       setError("Failed to update template.");
@@ -414,8 +425,16 @@ export default function EditTemplate() {
   // ── handleSubmit: intercept if issues exist ────────────────────────────────
   const handleSubmit = useCallback(async (e) => {
     e.preventDefault();
+    if (saveLoading || success) return;
+    notifyAfterSave.current = e.nativeEvent?.submitter?.value === "notify";
+    if (editor.pending) { setError("Wait for uploads to finish."); return; }
     const graphicError = premiumGraphicError(form);
-    if (graphicError) { setError(graphicError); return; }
+    if (graphicError) {
+      const number = Number(graphicError.match(/Graphic (\d+)/)?.[1]);
+      if (number) editor.ref.current?.select(number - 1);
+      setError(graphicError);
+      return;
+    }
     if (achievementUploadPending(form)) { setError("Wait for the achievement designs to finish uploading."); return; }
     if (!form?.MainType || !form?.SelectType) { setError("Main Type and Select Type are required."); return; }
 
@@ -427,7 +446,7 @@ export default function EditTemplate() {
     }
 
     await performSave(form, currentQualityChecks);
-  }, [form, issueCount, performSave, currentQualityChecks]);
+  }, [form, issueCount, performSave, currentQualityChecks, editor.pending, editor.ref, saveLoading, success]);
 
   // ── Called after user confirms QC status ──────────────────────────────────
   const handleQCConfirm = useCallback(async (choice) => {
@@ -442,6 +461,9 @@ export default function EditTemplate() {
     setPendingForm(null);
   }, [currentQualityChecks, issueKeys, performSave, pendingFormData]);
 
+  useEffect(() => {
+    if (!notice && !fetchLoading && searchParams.get("notify") === "1") editor.ref.current?.show();
+  }, [fetchLoading, searchParams, editor.ref, notice]);
   const templateTitle = form ? `#${form.serial || "—"} · ${form.MainType} / ${form.SelectType}` : "Template";
 
   const { requestDelete, DeleteAuthModal, BlockedToast } = useAdminDeleteGuard();
@@ -477,6 +499,14 @@ export default function EditTemplate() {
   );
 
 
+  if (notice) return <TemplateAnnouncement key={notice.id} template={notice}
+    onRepair={() => {
+      setSuccess(false);
+      setNotice(null);
+      requestAnimationFrame(() => editor.ref.current?.show());
+    }}
+    companyName={companies.find(c => c.id === notice.Company)?.name}
+    onDone={() => navigate("/templates", {replace:true})} />;
   if (deleteOnly) return (
     <div className="mx-auto max-w-xl p-6">
       <button onClick={() => unsavedGuard.requestLeave("/templates")} className="mb-4 rounded-lg border px-4 py-2">Back to Templates</button>
@@ -486,7 +516,7 @@ export default function EditTemplate() {
       {DeleteAuthModal}
       {BlockedToast}
       {error && <p className="mb-3 text-red-600">{error}</p>}
-      <button type="button" className="rounded-lg bg-red-600 px-4 py-2 text-white" onClick={() => setShowDelete(true)}>Request Delete</button>
+      <button type="button" className="rounded-lg bg-red-600 px-4 py-2 text-white" disabled={editor.pending > 0} onClick={() => setShowDelete(true)}>Request Delete</button>
     </div>
   );
 
@@ -509,7 +539,7 @@ export default function EditTemplate() {
       {DeleteAuthModal}
       {BlockedToast}
 
-      <div className="p-4 md:p-6 max-w-2xl mx-auto space-y-6">
+      <div className="p-4 md:p-6 max-w-[1320px] mx-auto space-y-5">
 
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -521,7 +551,7 @@ export default function EditTemplate() {
               <p className="text-sm text-gray-400 truncate max-w-xs">{templateTitle}</p>
             </div>
           </div>
-          <button type="button" onClick={() => setShowDelete(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl border border-red-200 dark:border-red-500/30 text-red-500 dark:text-red-400 text-sm font-medium hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors flex-shrink-0">
+          <button type="button" disabled={editor.pending > 0} onClick={() => setShowDelete(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl border border-red-200 dark:border-red-500/30 text-red-500 dark:text-red-400 text-sm font-medium hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors flex-shrink-0">
             <TrashBin className="w-4 h-4" /><span className="hidden sm:inline">Delete Template</span>
           </button>
         </div>
@@ -544,10 +574,19 @@ export default function EditTemplate() {
         )}
 
         {success && <div className="flex items-center gap-3 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-sm"><CircleCheck className="w-4 h-4 flex-shrink-0" />Updated! Redirecting…</div>}
-        {error   && <div className="flex items-center gap-3 p-4 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-red-600 dark:text-red-400 text-sm"><TriangleThunderbolt className="w-4 h-4 flex-shrink-0" />{error}</div>}
+
 
         {form && (
-          <form data-admin-edit-form="true" onSubmit={handleSubmit} className="space-y-5">
+          <form data-admin-edit-form="true" onSubmit={handleSubmit} className="gl-form" onKeyDown={event => {
+            if (event.key === "Enter" && event.target.type === "url") {
+              event.preventDefault();
+              if (event.target.reportValidity()) event.target.blur();
+            }
+          }}>
+          <TemplateTools editor={editor} count={form.GraphicsLink.length} error={error}
+            editing={true} disabled={saveLoading || success || achievementUploadPending(form) || editor.pending > 0} saving={saveLoading} />
+          <div className="gl-columns">
+          <div className="gl-details space-y-4">
 
             {/* Type config */}
             <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5 space-y-4">
@@ -593,11 +632,11 @@ export default function EditTemplate() {
               <div className="flex items-center gap-2 mb-1"><Eye className="w-4 h-4 text-violet-500" /><h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Showcase Images</h2></div>
               <div className="flex flex-col gap-1.5">
                 <FieldLabel required>Showcase Image URL</FieldLabel>
-                <ImageUploadInput value={form.Showcase_url} onChange={setField("Showcase_url")} storagePath={`templates/${id}/showcase`} provider="r2" placeholder="Paste URL or click ↑ to upload" />
+                <ImageUploadInput onUploadStateChange={editor.track} value={form.Showcase_url} onChange={setField("Showcase_url")} storagePath={`templates/${id}/showcase`} provider="r2" placeholder="Paste URL or click ↑ to upload" />
               </div>
               <div className="flex flex-col gap-1.5">
                 <FieldLabel>Form Showcase Image URL</FieldLabel>
-                <ImageUploadInput value={form.ShowCaseForm || ""} onChange={setField("ShowCaseForm")} storagePath={`templates/${id}/showcase-form`} provider="r2" placeholder="Paste URL or click ↑ to upload form showcase image" />
+                <ImageUploadInput onUploadStateChange={editor.track} value={form.ShowCaseForm || ""} onChange={setField("ShowCaseForm")} storagePath={`templates/${id}/showcase-form`} provider="r2" placeholder="Paste URL or click ↑ to upload form showcase image" />
                 <p className="text-xs text-gray-400">Used as the in-app form background / preview image</p>
               </div>
             </div>
@@ -614,7 +653,8 @@ export default function EditTemplate() {
             </div>
 
             {/* Graphics Links — issue rows highlighted */}
-            <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5">
+            </div>
+          <div className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl p-5">
               {issueCount > 0 && (
                 <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-xs text-red-600 dark:text-red-400">
                   <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
@@ -623,7 +663,12 @@ export default function EditTemplate() {
               )}
               <GraphicsLinksField
                 items={form.GraphicsLink}
-                onChange={setField("GraphicsLink")}
+                onChange={editor.change}
+                busy={saveLoading || success || achievementUploadPending(form) || editor.pending > 0}
+                trackUpload={editor.track}
+                editorRef={editor.ref}
+                showcase={form.Showcase_url}
+                issue={availableGraphics({...form, GraphicsLink:form.GraphicsLink.map(row => prepareGraphic(row, form.Showcase_url))}).block}
                 selType={form.SelectType}
                 issueKeySet={issueKeySet}
                 onItemRemove={handleGraphicsItemRemove}
@@ -635,9 +680,10 @@ export default function EditTemplate() {
               </p>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-1">
+            </div>
+          <div className="gl-bottom flex items-center justify-end gap-3">
               <button type="button" onClick={() => unsavedGuard.requestLeave("/templates")} className="px-5 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">Cancel</button>
-              <button type="submit" disabled={saveLoading || success || achievementUploadPending(form)} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
+              <button type="submit" disabled={saveLoading || success || achievementUploadPending(form) || editor.pending > 0} className="px-6 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20 flex items-center gap-2">
                 {saveLoading && <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
                 {saveLoading ? "Saving…" : issueCount > 0 ? "Save & Update Status" : "Save Changes"}
               </button>

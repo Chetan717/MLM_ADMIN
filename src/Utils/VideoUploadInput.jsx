@@ -39,6 +39,7 @@ export default function VideoUploadInput({
   placeholder = "Paste video URL or click ↑ to upload",
   disabled = false,
   provider = "r2",
+  onUploadStateChange,
 }) {
   const fileRef = useRef(null);
   const dragDepth = useRef(0);
@@ -60,6 +61,7 @@ export default function VideoUploadInput({
 
       if (String(value || "").trim() && !window.confirm("Replace this media URL? The previous image/video may be used elsewhere. Only this field will change; its R2 file will NOT be deleted. Save the form to confirm.")) return;
 
+      onUploadStateChange?.(true);
       setStatus("uploading");
       setProgress(0);
       setErrMsg("");
@@ -93,9 +95,11 @@ export default function VideoUploadInput({
         setErrMsg(err.message || "Upload failed. Please try again.");
         setStatus("error");
         setProgress(null);
+      } finally {
+        onUploadStateChange?.(false);
       }
     },
-    [storagePath, onChange, provider]
+    [storagePath, onChange, provider, onUploadStateChange]
   );
 
   const handleFile = useCallback((e) => {

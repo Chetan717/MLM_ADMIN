@@ -12,7 +12,7 @@ import { Button, Empty, Icon, Modal, RowActions, Status, Table } from "./Expense
 import "./ExpenseManager.css";
 
 const TABS = ["Overview", "Expenses", "Employees", "Salary", "Expense Names"];
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 5;
 
 function StatCard({ label, value, icon, color = "violet", description }) {
   return <div className={`em-stat em-stat-${color}`}><span className="em-stat-icon"><Icon name={icon} size={24} /></span><div><div className="em-stat-label">{label}</div><strong title={formatMoney(value)}>{formatMoney(value)}</strong><small>{description}</small></div></div>;
@@ -132,7 +132,7 @@ export default function ExpenseManager() {
 
   const expenseTable = (rows, paginated = true) => rows.length ? <>
     <Table headers={["Date", "Expense Name", "Category", "Employee / Vendor", "Payment Mode", "Amount", "Status", "Actions"]} minWidth={950} footer={<tr><td colSpan={5}>Total{category || search ? " · filtered" : ""}<small className="em-secondary-line">Pending bills are excluded from paid totals.</small></td><td className="em-number">{formatMoney(sumMoney(rows.filter(row => row.status === "Paid").map(row => row.amount)))}<small className="em-secondary-line">Pending: {formatMoney(sumMoney(rows.filter(row => row.status === "Pending").map(row => row.amount)))}</small></td><td colSpan={2} /></tr>}>
-      {(paginated ? visible : rows.slice(0, 6)).map(row => <tr key={row.ledgerId}>
+      {(paginated ? visible : rows.slice(0, PAGE_SIZE)).map(row => <tr key={row.ledgerId}>
         <td className="em-nowrap">{formatDate(row.date)}</td><td><strong>{row.name}</strong>{row.reference && <small className="em-secondary-line">{row.reference}</small>}</td><td>{row.category}</td><td>{row.payee || "—"}</td><td>{row.paymentMode}</td><td className="em-number"><strong>{formatMoney(row.amount)}</strong></td><td><Status>{row.status}</Status></td>
         <td><RowActions disabled={busy} editLabel={row.kind === "salary" ? "View salary payments" : `Edit ${row.name}`} onEdit={() => row.kind === "salary" ? setModal({ kind: "history", recordId: row.salaryId }) : openForm("expense", data.expenses[row.id])} onDelete={() => deleteLedgerRow(row)} /></td>
       </tr>)}

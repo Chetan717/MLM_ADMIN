@@ -26,7 +26,7 @@ import {
 } from "../../Utils/taskManagement";
 
 const STATUSES = TASK_STATUSES;
-const PAGE_SIZES = [10, 20, 50];
+
 
 const STATUS_STYLE = {
   Initiated: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20",
@@ -258,7 +258,7 @@ export default function TaskManagement() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const pageSize = 5;
   const [selected, setSelected] = useState(() => new Set());
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -646,12 +646,7 @@ export default function TaskManagement() {
 
       {!loading && filtered.length > 0 && (
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <label className="flex items-center gap-2 text-xs text-gray-400">
-            Rows per page
-            <SearchableSelect value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))} className="px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200">
-              {PAGE_SIZES.map((size) => <option key={size}>{size}</option>)}
-            </SearchableSelect>
-          </label>
+          <span className="text-xs text-gray-500">5 per page</span>
           <Pagination page={page} totalPages={totalPages} onChange={setPage} />
           <p className="text-xs text-gray-400">Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filtered.length)} of {filtered.length}</p>
         </div>

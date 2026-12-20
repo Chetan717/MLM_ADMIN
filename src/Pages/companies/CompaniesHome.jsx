@@ -1,3 +1,4 @@
+import { useDocumentPages } from "../../components/DocumentPages";
 import { useState, useCallback } from "react";
 import { useNavigate } from "react-router";
 import { collection, getDocs, deleteDoc, doc } from "firebase/firestore";
@@ -15,6 +16,8 @@ import { useAdminTabUpdates } from "../../Utils/adminTabUpdates.js";
 
 export default function CompaniesHome() {
   const navigate = useNavigate();
+  const [full,setFull] = useState(false);
+  const docs = useDocumentPages(COLLECTIONS.MLMCOMP,{enabled:!full});
   const [companies, setCompanies] = useState([]);
   const [fetched, setFetched] = useState(false); // has user fetched yet?
   const [loading, setLoading] = useState(false);
@@ -29,6 +32,7 @@ export default function CompaniesHome() {
       const snap = await getDocs(collection(db, COLLECTIONS.MLMCOMP));
       const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       setCompanies(data);
+      setFull(true);
       setFetched(true);
     } catch (err) {
       console.error(err);
@@ -37,18 +41,19 @@ export default function CompaniesHome() {
       setLoading(false);
     }
   }, []);
-  useAdminTabUpdates('companies', fetchCompanies, fetched);
+  useAdminTabUpdates('companies', full ? fetchCompanies : docs.refresh, full || docs.loaded);
 
   // ── Delete ───────────────────────────────────────────────────────────────
   const { requestDelete, DeleteAuthModal, BlockedToast } = useAdminDeleteGuard();
 
   const handleDelete = useCallback((id) => {
     if (!window.confirm("Delete this company? This cannot be undone.")) return;
-    const company = companies.find((item) => item.id === id);
+    const company = (full ? companies : docs.rows).find((item) => item.id === id);
     requestDelete(async () => {
       setDeletingId(id);
       try {
         await deleteDoc(doc(db, "mlmcomp", id));
+        if (!full) await docs.refresh();
         setCompanies((prev) => prev.filter((c) => c.id !== id));
       } catch (err) {
         console.error(err);
@@ -57,7 +62,7 @@ export default function CompaniesHome() {
         setDeletingId(null);
       }
     }, null, { resourceType: "company", resourceId: id, resourceLabel: company?.name || id, returnUrl: `/companies/edit/${id}` });
-  }, [requestDelete, companies]);
+  }, [requestDelete, companies, full, docs]);
 
   // ── Edit navigate ────────────────────────────────────────────────────────
   const handleEdit = useCallback(
@@ -81,13 +86,13 @@ export default function CompaniesHome() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={fetchCompanies}
             disabled={loading}
             className="px-4 py-2 rounded-xl border border-violet-200 text-violet-700 text-sm font-semibold disabled:opacity-50"
           >
-            {loading ? "Loading…" : fetched ? "Refresh Companies" : "Fetch Companies"}
+            {loading ? "Loading…" : fetched ? "Refresh Companies" : "Load all for search"}
           </button>
           {/* Add button */}
           <button
@@ -108,25 +113,10 @@ export default function CompaniesHome() {
         </div>
       )}
 
-      {/* ── Empty / not-fetched state ── */}
-      {!loading && !fetched && !error && (
-        <div className="flex flex-col items-center justify-center py-24 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-violet-50 dark:bg-violet-500/10 flex items-center justify-center mb-4">
-            {/* <Buildings className="w-8 h-8 text-violet-400" /> */}
-          </div>
-          <h3 className="text-base font-semibold text-gray-700 dark:text-gray-300 mb-1">
-            No data loaded yet
-          </h3>
-          <p className="text-sm text-gray-400 dark:text-gray-500 max-w-xs">
-            Click{" "}
-            <span className="font-semibold text-violet-500">
-              Fetch Companies
-            </span>{" "}
-            to load your data from Firestore.
-          </p>
-        </div>
-      )}
-
+      {!full && !loading && <div className="space-y-3">
+        {docs.loaded && <ListOfCompanie pageOnly companies={docs.rows} onEdit={handleEdit} onDelete={handleDelete} deletingId={deletingId} />}
+        {docs.nav}
+      </div>}
       {/* ── Loading skeleton ── */}
       {loading && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">

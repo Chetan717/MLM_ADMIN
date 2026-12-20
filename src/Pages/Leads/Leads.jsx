@@ -1,3 +1,4 @@
+import { BrowseRecords } from "../../components/DocumentPages";
 import QuickLead from "./QuickLead";
 import { reportRows } from "../../Utils/reportDirectory";
 import { reportWindow } from "../../Utils/scaleReads.mjs";
@@ -362,7 +363,7 @@ export default function Leads() {
   const [filterDownloadTo,   setFilterDownloadTo]   = useState("");
   const [search,         setSearch]         = useState("");
   const [page,           setPage]           = useState(1);
-  const [pageSize,       setPageSize]       = useState(20);
+  const pageSize = 5;
   const [revealedPasswords, setRevealedPasswords] = useState(() => new Set());
   const [selectedLead,   setSelectedLead]   = useState(null);
   const [statFilter,     setStatFilter]     = useState("all");
@@ -849,11 +850,12 @@ export default function Leads() {
   const allPageEligibleSelected = pageEligibleCount > 0 && pageSlice.filter(isAssignable).every(l => selectedUserIds.has(l._userId));
 
   if (!fetched && !loading && !error) return (
-    <div className="flex flex-col items-center justify-center py-24 gap-5 px-6 text-center">
+    <div className="flex flex-col items-center justify-center py-6 gap-4 px-4 max-w-5xl mx-auto text-center">
       <h2 className="text-xl font-bold text-gray-800">User Leads</h2>
       <QuickLead />
+      <BrowseRecords mode="leads" heading="Registered users" />
       <p className="text-sm text-gray-500 max-w-lg">Open the full list for filters, exports and bulk actions.</p>
-      <button onClick={() => fetchAll(false)} className="rounded-xl bg-violet-600 px-6 py-3 text-white font-semibold hover:bg-violet-700">Fetch User Leads</button>
+      <button onClick={() => fetchAll(false)} className="rounded-xl bg-violet-600 px-6 py-3 text-white font-semibold hover:bg-violet-700">Load full leads report</button>
     </div>
   );
   if (loading) return (
@@ -1429,12 +1431,7 @@ export default function Leads() {
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3 border-t border-gray-100">
             <div className="flex items-center gap-2">
               <span className="text-xs text-gray-400">Rows per page:</span>
-              {[10, 20, 50, 100].map(n => (
-                <button key={n} onClick={() => { setPageSize(n); setPage(1); }}
-                  className={`px-2 py-0.5 rounded text-xs font-semibold border transition-colors ${pageSize === n ? "bg-violet-600 border-violet-600 text-white" : "border-gray-200 text-gray-500 hover:bg-gray-50"}`}>
-                  {n}
-                </button>
-              ))}
+              <span className="text-xs font-semibold text-violet-600">5</span>
             </div>
             <p className="text-xs text-gray-400">
               {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} of {filtered.length}

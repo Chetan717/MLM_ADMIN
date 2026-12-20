@@ -1,3 +1,4 @@
+import { useFiveRows } from "../../components/FiveRows";
 import { useCallback, useEffect, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { auth, functions } from "../../../Firebase";
@@ -53,6 +54,7 @@ export default function AppPlans() {
     } catch (e) { setError(e.message || "App plans could not save."); }
     finally { setBusy(false); }
   };
+  const records = useFiveRows(plans);
   if (!authorized) return <div className="p-6">App plan management permission is required.</div>;
   return <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-5 text-gray-900 dark:text-gray-100">
     {guard.modal}
@@ -64,7 +66,10 @@ export default function AppPlans() {
     {success && <p role="status" className="rounded-xl bg-green-50 dark:bg-green-950/30 text-green-700 dark:text-green-300 p-4">App plans saved. All users will use this catalog.</p>}
     {loading ? <p className="p-6">Loading app plans…</p> : <form data-admin-edit-form="true" onSubmit={save} className="space-y-5">
       {plans.length === 0 && <p className="rounded-2xl border border-dashed p-8 text-center text-gray-500">No app plans yet. Add your first plan below.</p>}
-      {plans.map((p, index) => <fieldset key={p.planId} disabled={busy} className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5 space-y-4">
+      {records.nav}
+      {plans.map((p, index) => <fieldset
+        style={index < records.offset || index >= records.offset+5 ? {display:"none"} : undefined}
+        onInvalidCapture={() => records.setPage(Math.floor(index/5))} key={p.planId} disabled={busy} className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5 space-y-4">
         <div className="flex justify-between items-center"><h2 className="font-bold">{p.PlanName || `Plan ${index + 1}`}</h2><button type="button" disabled={pendingImages > 0} onClick={() => { setSuccess(false); setPlans((old) => old.filter((r) => r.planId !== p.planId)); }} className="text-sm text-red-600">Remove</button></div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <label className="text-sm font-medium space-y-1 block">Plan name<input required maxLength={100} className={input} value={p.PlanName} onChange={(e) => edit(p.planId, "PlanName", e.target.value)} /></label>
@@ -82,7 +87,7 @@ export default function AppPlans() {
         <div className="space-y-1 text-sm font-medium"><span>Plan image (uploads as WebP)</span><ImageUploadInput onUploadStateChange={active => setPendingImages(count => count + (active ? 1 : -1))} value={p.image_url} onChange={(value) => edit(p.planId, "image_url", value)} storagePath="companies/plans" placeholder="Plan image URL or upload" /></div>
       </fieldset>)}
       <div className="flex flex-wrap gap-3 sticky bottom-0 bg-gray-50 dark:bg-gray-950 py-4">
-        <button type="button" disabled={busy || plans.length >= 50} onClick={() => { setSuccess(false); setPlans((old) => [...old, emptyPlan()]); }} className="rounded-xl border px-5 py-2.5 disabled:opacity-50">Add Plan</button>
+        <button type="button" disabled={busy || plans.length >= 50} onClick={() => { setSuccess(false); records.setPage(Math.floor(plans.length/5)); setPlans((old) => [...old, emptyPlan()]); }} className="rounded-xl border px-5 py-2.5 disabled:opacity-50">Add Plan</button>
         <button type="submit" disabled={busy || pendingImages > 0} className="rounded-xl bg-violet-600 text-white px-5 py-2.5 font-semibold disabled:opacity-50">{pendingImages > 0 ? "Uploading image…" : busy ? "Saving…" : "Save App Plans"}</button>
       </div>
     </form>}

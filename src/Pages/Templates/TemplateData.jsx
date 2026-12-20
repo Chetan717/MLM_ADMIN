@@ -1,3 +1,4 @@
+import { BrowseRecords } from "../../components/DocumentPages";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import * as XLSX from "xlsx";
@@ -362,6 +363,7 @@ export default function TemplateData() {
   const [qualityDocs,  setQualityDocs]  = useState([]);
   const [companies,    setCompanies]    = useState([]);
   const [loading,      setLoading]      = useState(false);
+  const [error,setError] = useState("");
   const [fetched, setFetched] = useState(false);
 
   const [filterCompany, setFilterCompany] = useState("");
@@ -370,7 +372,7 @@ export default function TemplateData() {
   const fetchAll = useCallback(async ({ force = false } = {}) => {
     const uid = auth.currentUser?.uid;
     const revision = adminSavedChanges.revision(uid);
-    setLoading(true);
+    setLoading(true);setError("");
     try {
       const [templates, quality, companies] = await Promise.all([
         readAdminTemplates({ force }),
@@ -382,7 +384,7 @@ export default function TemplateData() {
       setCompanies(companies.map(row => ({ id: row.id, name: row.name || row.id })));
       setFetched(true);
     } catch (err) {
-      console.error(err);
+      console.error(err); setError("Could not load the report. Retry when connected.");
     } finally {
       setLoading(false);
     }
@@ -571,7 +573,7 @@ export default function TemplateData() {
   }, [allTemplates, companies, qualityDocs, filterCompany, filterType, subtypeReviewMap]);
 
   // ── Pagination ────────────────────────────────────────────────────────
-  const PAGE = 50;
+  const PAGE = 5;
   const [tPage, setTPage] = useState(1);
   const [cPage, setCPage] = useState(1);
   const [uPage, setUPage] = useState(1);
@@ -598,6 +600,12 @@ export default function TemplateData() {
     if (iPage > iPages) setIPage(iPages);
   }, [iPage, iPages]);
 
+  if (!fetched && !loading) return <div className="space-y-4 p-5 max-w-5xl mx-auto">
+    <h1 className="text-xl font-bold dark:text-white">Template Data</h1>
+    {error && <p role="alert" className="text-red-600">{error}</p>}
+    <BrowseRecords mode="templates" heading="Templates by type" />
+    <button type="button" className="mlm-list-btn" onClick={()=>fetchAll()}>Load full report for analysis and export</button>
+  </div>;
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6">
 

@@ -1,0 +1,32 @@
+.mlm-nav{--nav-bg:#fff;--nav-rule:#e6e8f1;--nav-fg:#303952;--nav-quiet:#66728a;--nav-accent:#6538e8;--nav-tint:#f1edff;--nav-hover:#f7f7fc;display:flex;flex-direction:column;background:var(--nav-bg);color:var(--nav-fg);width:266px;flex:none;height:100%;border-right:1px solid var(--nav-rule);font-size:14px}
+.dark .mlm-nav{--nav-bg:#10141e;--nav-rule:#242c3b;--nav-fg:#ecf0ff;--nav-quiet:#acb5cf;--nav-accent:#c0afff;--nav-tint:#30254d;--nav-hover:#1c2231}
+.mlm-nav button{cursor:pointer;display:flex;align-items:center;gap:11px;width:100%;border-radius:9px;padding:10px 11px;text-align:left;min-height:41px;transition:background .12s}
+.mlm-nav button:hover{background:var(--nav-hover)}
+.mlm-nav button:focus-visible{outline:2px solid var(--nav-accent)}
+.mlm-brand,.mlm-account>div{display:flex;align-items:center;gap:11px;line-height:1.25}
+.mlm-brand{padding:14px 20px;border-bottom:1px solid var(--nav-rule);font-size:17px;font-weight:800;color:var(--nav-accent)}
+.mlm-nav small{display:block;font-size:11.5px;color:var(--nav-quiet);font-weight:500;margin-top:2px}
+.mlm-nav b{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:var(--nav-tint);font-size:20px;font-weight:850;flex:none}
+.mlm-nav nav{padding:15px 11px;overflow-y:auto;min-height:0;flex:1;scrollbar-width:thin;overscroll-behavior:contain}
+.mlm-nav nav p{font-size:10.5px;letter-spacing:.1em;font-weight:700;color:var(--nav-quiet);margin:2px 12px 9px}
+.mlm-group{font-weight:500;margin-bottom:2px}
+.mlm-group span{flex:1}
+.mlm-group svg{color:var(--nav-quiet)}
+.mlm-nav .lit,.mlm-nav .lit svg,.mlm-nav button[aria-current=page]{background:var(--nav-tint);font-weight:650;color:var(--nav-accent)}
+.mlm-sub{margin:5px 0 7px 20px;padding-left:9px;border-left:1px solid #cfc2fa}
+.mlm-sub button{color:var(--nav-quiet);font-size:13px;min-height:35px;padding:7px 10px;margin:1px 0}
+.mlm-account{border-top:1px solid var(--nav-rule);padding:8px 12px 12px}
+.mlm-account button{color:#df374c;font-weight:600}
+.mlm-account>div{padding:7px 8px 1px;font-weight:650}
+.mlm-account>div div{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mlm-account b{background:#6a41dd;color:white;font-size:15px}
+@media(min-width:768px){
+.mlm-nav.mini{width:72px}
+.mlm-nav.mini :is(.mlm-brand div,span,.mlm-account>div div,nav p){display:none}
+.mlm-nav.mini :is(.mlm-brand,.mlm-account>div,button){justify-content:center;padding-inline:0}
+}
+@media(max-width:767px){
+.mlm-nav{position:fixed;inset:0 auto 0 0;z-index:50;max-width:90vw;visibility:hidden;transform:translateX(-100%)}
+.mlm-nav.shown{visibility:visible;transform:none}
+.mlm-nav button{min-height:44px}
+}

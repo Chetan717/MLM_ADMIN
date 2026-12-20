@@ -1,3 +1,4 @@
+import { publicImage as https, availableGraphics } from "./graphicReadiness";
 import {alerts} from "../../../Utils/cloudAlerts";
 import {
   canManagePopups,
@@ -8,33 +9,11 @@ import {
 
 const wa = alerts("panelWhatsApp", { timeout: 175000 });
 const push = alerts("panelSendPushNotification", { timeout: 540000 });
-const https = (url) => {
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" && !u.username && !u.password ? u.href : "";
-  } catch {
-    return "";
-  }
-};
 export function alertInfo(t, session, choice = "") {
   const master = session?.actorType === "owner" && session.role === "Master Admin";
-  const graphics = Array.isArray(t.GraphicsLink) ? t.GraphicsLink : [];
-  const choices = graphics.filter(
-    (g) =>
-      g &&
-      String(g.active).toLowerCase() !== "false" &&
-      (g.url || g.backgroundVideoUrl) &&
-      https(g.suggestionImage || g.Showcase_url || g.url),
-  );
-  const graphic = choice ? choices.find((g) => String(g.qualityId || g.id) === choice) : choices[0];
-  const block =
-    !t.Active || !t.Launched
-      ? "This template is hidden. Only active, launched templates can be announced."
-      : !["General", "MLM"].includes(t.MainType) || (t.MainType === "MLM" && !t.Company)
-        ? "Check the template type and company."
-        : !graphic
-          ? "Add an active graphic with a public HTTPS preview to announce this template."
-          : "";
+  const {choices, block: reason} = availableGraphics(t);
+  const graphic = choice ? choices.find(g => String(g.qualityId || g.id) === choice) : choices[0];
+  const block = reason || (!graphic ? "Select a saved graphic." : "");
   const image = https(
     graphic?.suggestionImage || graphic?.Showcase_url || graphic?.url || t.Showcase_url,
   );
@@ -68,7 +47,7 @@ export async function getWhatsAppMode() {
   const { data } = await wa({ action: "designSettings" });
   if (!["live", "pilot"].includes(data.scope) || !data.revision || !data.name) {
     throw new Error(
-      "Enable New template added in App Notifications → WhatsApp automation, then refresh.",
+      "Enable New template added in Communication → WhatsApp Messaging, then refresh.",
     );
   }
   return data;

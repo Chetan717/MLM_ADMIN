@@ -1,6 +1,6 @@
 export const ADMIN_PAGE_PATHS = ['/', '/companies', '/templates', '/graphics', '/marketing', '/removebg',
   '/video-editing', '/plans', '/payments', '/userdashboard', '/leads', '/templatedata', '/adminmanagement', '/security', '/taskmanagement',
-  '/notifications', '/delete-requests', '/expense', '/popups'];
+  '/notifications', '/notifications/whatsapp', '/delete-requests', '/expense', '/popups'];
 export function canonicalAdminPage(pathname) {
   const path = pathname === '/' ? '/' : String(pathname || '').replace(/\/+$/, '');
   if (path === '/dashboard') return '/templates';
@@ -11,6 +11,7 @@ export function adminWorkspaceKey(session) {
     session?.actorType || '', [...(session?.assigntab || [])].sort()]);
 }
 export function adminNavigationId(pathname) {
+  if (canonicalAdminPage(pathname) === '/notifications/whatsapp') return 'whatsapp';
   if (pathname === '/') return 'dashboard';
   if (pathname === '/dashboard') return 'templates';
   const first = pathname.split('/')[1];

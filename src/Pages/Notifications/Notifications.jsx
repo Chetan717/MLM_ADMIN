@@ -1,6 +1,6 @@
+import { useFiveRows } from "../../components/FiveRows";
 import {alerts} from "../../Utils/cloudAlerts";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import WhatsAppAutomation from "./WhatsAppAutomation";
 import { useAdminAuth } from "../../Auth/AdminAuthContext";
 import PushComposer from "./PushComposer";
 
@@ -31,7 +31,7 @@ export default function Notifications() {
     try {
       const result = await alerts("panelPushOverview")({});
 
-      setOverview(result.data);
+      setOverview({...result.data, campaigns:result.data.campaigns || []});
 
       setSelected(
         (previous) =>
@@ -62,11 +62,12 @@ export default function Notifications() {
     if (canNotify) void load();
   }, [load, canNotify]);
 
+  const history = useFiveRows(overview.campaigns || []);
   const allSelected = useMemo(
     () =>
-      overview.campaigns.length > 0 &&
-      overview.campaigns.every((item) => selected.has(item.id)),
-    [overview.campaigns, selected],
+      history.rows.length > 0 &&
+      history.rows.every((item) => selected.has(item.id)),
+    [history.rows, selected],
   );
 
   if (!canNotify) {
@@ -131,18 +132,19 @@ export default function Notifications() {
   };
 
   const toggleAll = () => {
-    setSelected(
-      allSelected
-        ? new Set()
-        : new Set(overview.campaigns.map((item) => item.id)),
-    );
+    setSelected(previous => {
+      const next = new Set(previous);
+      for (const item of history.rows) {
+        if (allSelected) next.delete(item.id); else next.add(item.id);
+      }
+      return next;
+    });
   };
 
   return (
     <div className="mx-auto max-w-6xl p-5 md:p-8">
       <div className="mb-6">
         <h1 className="text-2xl font-bold">App Notifications</h1>
-        <div className="mt-4">{session?.role === "Master Admin" && <WhatsAppAutomation />}</div>
 
         <p className="text-sm text-gray-500">
           Registered devices: <b>{loading ? "…" : overview.deviceCount}</b>
@@ -160,7 +162,7 @@ export default function Notifications() {
             <div className="flex items-center gap-2">
               <input
                 type="checkbox"
-                aria-label="Select all recent notifications"
+                aria-label="Select this page"
                 checked={allSelected}
                 onChange={toggleAll}
                 disabled={!overview.campaigns.length || deleting}
@@ -190,7 +192,7 @@ export default function Notifications() {
           </div>
 
           <div className="space-y-3">
-            {overview.campaigns.map((item) => (
+            {history.rows.map((item) => (
               <article
                 key={item.id}
                 className={`rounded-2xl border bg-white p-4 dark:border-gray-800 dark:bg-gray-900 ${
@@ -247,6 +249,7 @@ export default function Notifications() {
               <p className="p-8 text-center text-gray-400">Loading…</p>
             )}
           </div>
+          {history.nav}
         </section>
       </div>
     </div>

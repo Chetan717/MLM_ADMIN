@@ -1,7 +1,7 @@
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { memo, useState, useMemo, useCallback } from "react";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 5;
 
 function IconFix() {
   return (

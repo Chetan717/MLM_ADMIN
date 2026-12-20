@@ -1,3 +1,4 @@
+import { BrowseRecords } from "../../components/DocumentPages";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { reportRows } from "../../Utils/reportDirectory";
@@ -84,7 +85,8 @@ export default function UserSubscriptionDashboard() {
   const [users,     setUsers]     = useState([]);
   const [profiles,  setProfiles]  = useState([]);
   const [companies, setCompanies] = useState([]);
-  const [loading,   setLoading]   = useState(true);
+  const [loading,   setLoading]   = useState(false);
+  const [report,setReport] = useState(false);
   const [error,     setError]     = useState(null);
 
   const [filterStatus,   setFilterStatus]   = useState("all");
@@ -94,7 +96,7 @@ export default function UserSubscriptionDashboard() {
   const [search,         setSearch]         = useState("");
   const [statFilter,     setStatFilter]     = useState("all");
   const [page,           setPage]           = useState(1);
-  const [pageSize,       setPageSize]       = useState(10);
+  const pageSize = 5;
   const [expandedMobile, setExpandedMobile] = useState(null);
   const [viewMode,       setViewMode]       = useState("users"); // "users" | "subscriptions"
 
@@ -106,6 +108,7 @@ export default function UserSubscriptionDashboard() {
         reportRows("USERS", Boolean(force)), reportRows("MLMPROFILES", Boolean(force)),
         reportRows("MLMCOMP", Boolean(force)),
       ]) : [[], [], []];
+      setReport(true);
       setSubs(plans);
       setUsers(people);
       setProfiles(profiles);
@@ -117,7 +120,7 @@ export default function UserSubscriptionDashboard() {
     }
   }, []);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+
 
   // ── Maps ────────────────────────────────────────────────────
   const companyMap = useMemo(() => {
@@ -337,7 +340,7 @@ export default function UserSubscriptionDashboard() {
   }, [filteredGroups]);
 
   // ── Pagination ───────────────────────────────────────────────
-  const totalPages  = Math.max(1, Math.ceil(filteredGroups.length / pageSize));
+  const totalPages  = Math.max(1, Math.ceil((viewMode === "users" ? filteredGroups.length : filteredStats.subs) / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pageSlice   = filteredGroups.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
@@ -405,6 +408,12 @@ export default function UserSubscriptionDashboard() {
     </div>
   );
 
+  if (!report) return <div className="space-y-4 p-5 max-w-5xl mx-auto">
+    <h1 className="text-xl font-bold dark:text-white">Subscription Dashboard</h1>
+    <BrowseRecords mode="subscriptions" heading="Subscriptions" />
+    <p className="text-sm text-gray-500">For totals, search and exports, load the report across all subscriptions.</p>
+    <button type="button" className="mlm-list-btn" onClick={()=>fetchAll(false)}>Load full report</button>
+  </div>;
   const hasActiveFilters = filterStatus !== "all" || filterCompany !== "all" || filterDateFrom || filterDateTo || search || statFilter !== "all";
 
   return (
@@ -551,11 +560,11 @@ export default function UserSubscriptionDashboard() {
           </p>
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-gray-400">View:</span>
-            <button onClick={() => setViewMode("users")}
+            <button onClick={() => {setPage(1); setViewMode("users");}}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${viewMode === "users" ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
               By User
             </button>
-            <button onClick={() => setViewMode("subscriptions")}
+            <button onClick={() => {setPage(1); setViewMode("subscriptions");}}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${viewMode === "subscriptions" ? "bg-violet-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
               By Subscription
             </button>
@@ -662,10 +671,7 @@ export default function UserSubscriptionDashboard() {
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-gray-100 bg-gray-50/50">
               <div className="flex items-center gap-2 text-xs text-gray-500">
                 <span>Rows:</span>
-                {[10, 20, 50, 100].map(n => (
-                  <button key={n} onClick={() => { setPageSize(n); setPage(1); }}
-                    className={`px-2 py-0.5 rounded font-semibold border transition-colors ${pageSize === n ? "bg-violet-600 text-white border-violet-600" : "border-gray-200 hover:border-violet-400 text-gray-600"}`}>{n}</button>
-                ))}
+                <span className="text-xs font-semibold text-violet-600">5</span>
               </div>
               <div className="flex items-center gap-1">
                 <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={currentPage === 1}
@@ -734,10 +740,12 @@ export default function UserSubscriptionDashboard() {
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-gray-100 bg-gray-50/50">
             <div className="flex items-center gap-2 text-xs text-gray-500">
               <span>Rows:</span>
-              {[10, 20, 50, 100].map(n => (
-                <button key={n} onClick={() => { setPageSize(n); setPage(1); }}
-                  className={`px-2 py-0.5 rounded font-semibold border transition-colors ${pageSize === n ? "bg-violet-600 text-white border-violet-600" : "border-gray-200 hover:border-violet-400 text-gray-600"}`}>{n}</button>
-              ))}
+              <span className="text-xs font-semibold text-violet-600">5</span>
+            </div>
+            <div className="flex gap-3 items-center text-sm dark:text-white">
+              <button className="mlm-list-btn" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}>Previous</button>
+              <span>Page {currentPage} of {totalPages}</span>
+              <button className="mlm-list-btn" disabled={currentPage>=totalPages} onClick={()=>setPage(currentPage+1)}>Next</button>
             </div>
             <p className="text-xs text-gray-400">{filteredStats.subs} total subscriptions</p>
           </div>
