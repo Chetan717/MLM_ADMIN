@@ -1,3 +1,4 @@
+import GreetingPlanner, {indiaToday, isGreeting, planFor, firstIssue} from "./GreetingPlanner";
 import { useFiveRows } from "../../components/FiveRows";
 import {alerts} from "../../Utils/cloudAlerts";
 import { useEffect, useMemo, useState } from "react";
@@ -28,8 +29,10 @@ const muted = "text-xs leading-5 text-gray-500 dark:text-gray-400";
 const fetchDesigns = alerts("panelPushDesigns");
 const cache = new Map();
 
-function DesignPicker({ value, patch, daily }) {
+function DesignPicker({ value, patch, daily, series, day, setDay }) {
   const { type, mainType, company, picks } = value;
+  const rotation = series && planFor(value).enabled;
+  const Wrapper = rotation ? "details" : "div";
   const [date, setDate] = useState(today);
   const [query, setQuery] = useState("");
 
@@ -102,7 +105,10 @@ function DesignPicker({ value, patch, daily }) {
         }} />
         {daily && <span className={muted}>The date follows the Indian calendar automatically. No match means no send that day. Leave all dates on auto for the full calendar.</span>}
       </label>}
-      <div className="rounded-xl border bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-950/60">
+      {series && <GreetingPlanner value={value} patch={patch} series={series} day={day} setDay={setDay} items={items} />}
+      <Wrapper className="rounded-xl border bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-950/60">
+        {rotation && <summary className="cursor-pointer text-sm font-semibold text-violet-600 dark:text-violet-300">
+          Rotation pool · {picks.length ? picks.length+" selected" : "All active designs"}</summary>}
         <div className="flex items-center justify-between gap-3 text-sm font-semibold">
           <span>{daily ? !picks.length ? "Auto · All active designs" : picks.length === 1 ? "1 fixed design" :
             picks.length + " selected · Daily rotation" : "Select one graphics link"}</span>
@@ -138,7 +144,7 @@ function DesignPicker({ value, patch, daily }) {
             {!filtered.length && <p className={muted}>No matching published graphics.</p>}
             {records.nav}
           </>}
-      </div>
+      </Wrapper>
     </div>
   );
 }
@@ -146,6 +152,13 @@ function DesignPicker({ value, patch, daily }) {
 export default function PushComposer({ overview, reload, report, loading }) {
   const [daily, setDaily] = useState(false);
   const [value, setValue] = useState(blank);
+  const [day,setDay] = useState(indiaToday);
+  const [dirty,setDirty] = useState(false);
+  const greeting = daily && isGreeting(value);
+  const series = greeting && overview.greetingCalendar?.version === 1 ? overview.greetingCalendar[value.type] : null;
+  const plan = series ? planFor(value) : null;
+  const planned = !!plan?.enabled;
+  const mayLeave = () => !daily || !dirty || window.confirm("Discard unsaved changes to this schedule?");
   const [busy, setBusy] = useState(false);
   const [upload, setUpload] = useState(false);
   const [error, setError] = useState("");
@@ -156,10 +169,20 @@ export default function PushComposer({ overview, reload, report, loading }) {
       ...rows.filter(r => !presets.some(p => p.id === r.id))];
   }, [overview]);
   const patch = changes => {
-    setError(""); setRequestId(unique());
-    setValue(v => ({ ...v, ...changes }));
+    const changesType = ["kind","type","mainType"].some(k => k in changes && changes[k] !== value[k]);
+    if (changesType && Object.keys(value.greetingPlan?.days || {}).length &&
+      !window.confirm("Switching template type will clear all custom days when you save. Continue?")) return;
+    setError(""); setRequestId(unique()); setDirty(true);
+    setValue(v => {
+      const next = { ...v, ...changes };
+      if (changesType) delete next.greetingPlan;
+      return next;
+    });
   };
-  const edit = v => { setError(""); report(null); setValue(v); setRequestId(unique()); };
+  const edit = (v, keepDay=false) => {
+    setError(""); setDirty(false); report(null); setValue(v); setRequestId(unique());
+    if (!keepDay) setDay(indiaToday());
+  };
   const locks = busy || upload || loading;
   const template = value.kind === "template";
   const preview = s => s.replace(/\{name\}/gi, "John").replace(/\{festival\}|\{design\}/gi, titleOf(value));
@@ -167,6 +190,15 @@ export default function PushComposer({ overview, reload, report, loading }) {
     if (locks) return;
     setError(""); report(null);
     if (remove && !window.confirm("Remove this daily schedule?")) return;
+    if (!remove && greeting && !series) return setError("Update the alerts Worker and reload the page.");
+    if (!remove && plan) {
+      const bad = firstIssue(series, plan);
+      if (bad) {
+        setDay(bad.day);
+        if (!planned) patch({greetingPlan:{...plan,enabled:true}});
+        return setError("Day "+bad.day+" · "+bad.reason);
+      }
+    }
     if (!remove && template && value.mainType === "MLM" && !value.company) return setError("Choose the company.");
     if (template && !daily && !value.picks.length) return setError("Choose a design to open in the editor.");
     if (!daily && value.testOnly && !/^\d{10}$/.test(value.testMobile || "")) return setError("Enter a 10-digit login number.");
@@ -176,12 +208,23 @@ export default function PushComposer({ overview, reload, report, loading }) {
     try {
       const fn = daily ? "panelSavePushSchedule" : "panelSendPushNotification";
       const data = { ...value, imageUrl: template || remove ? "" : normalizeNotificationImageUrl(value.imageUrl), requestId, remove };
+      if (plan && !remove) {
+        data.greetingPlan = plan;
+        if (planned) {
+          data.title = value.title?.trim() || series.title;
+          data.body = value.body?.trim() || series.messages[0];
+        }
+      } else delete data.greetingPlan;
       // Legacy broadcasts ignore testOnly. Fail closed on their URL validator during a mixed-version rollout.
       if (!daily && value.testOnly) data.url = "about:blank";
       const result = (await alerts(fn, { timeout: 550000 })(data)).data;
       const fresh = await reload();
+      if (daily && !fresh) {
+        setDirty(false);
+        return setError("Schedule saved. Reload this page before making another change.");
+      }
       if (!daily && value.testOnly) setRequestId(unique());
-      else edit(daily ? fresh?.schedules?.find(r => r.id === value.id) || fresh?.schedules?.find(r => r.id === "morning") || presets[0] : blank());
+      else edit(daily ? fresh?.schedules?.find(r => r.id === value.id) || fresh?.schedules?.find(r => r.id === "morning") || presets[0] : blank(), daily && !remove);
       report({ type: daily || result.status==="Queued" || result.accepted ? "ok" : "error", text: daily ?
         remove ? "Schedule removed." : value.enabled ? "Daily schedule enabled at " + value.time + " IST." : "Schedule saved and paused." :
         result.status==="Queued" ? "Push queued. Reload recent notifications to check delivery." : result.status + " · " + result.accepted + " of " + result.targeted + " accepted. Check recent notifications for details." });
@@ -195,7 +238,7 @@ export default function PushComposer({ overview, reload, report, loading }) {
     <div className="mb-4 flex rounded-xl bg-gray-100 p-1 dark:bg-gray-950">
       {["Send now", "Automatic"].map((name, i) => <button key={name} type="button" disabled={locks}
         aria-pressed={daily === !!i} className={tab(daily === !!i)}
-        onClick={() => { if (daily !== !!i) { setDaily(!!i); edit(i ? schedules[0] : blank()); } }}>{name}</button>)}
+        onClick={() => { if (daily !== !!i && mayLeave()) { setDaily(!!i); edit(i ? schedules[0] : blank()); } }}>{name}</button>)}
     </div>
     <fieldset className="min-w-0 space-y-4" disabled={busy || loading}>
       {daily && <>
@@ -203,14 +246,14 @@ export default function PushComposer({ overview, reload, report, loading }) {
           {schedules.map(r => <button type="button" key={r.id} disabled={upload}
             className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm ${r.id === value.id ?
               "border-violet-500 bg-violet-50 dark:bg-violet-950/40" : "dark:border-gray-700"}`}
-            onClick={() => edit(r)}>
-            <span className="min-w-0 flex-1"><b className="block truncate">{titleOf(r)}</b>
+            onClick={() => { if (r.id !== value.id && mayLeave()) edit(r); }}>
+            <span className="min-w-0 flex-1"><b className="block truncate">{titleOf(r)}{r.greetingPlan?.enabled && <span className="ml-2 text-xs font-medium text-violet-600 dark:text-violet-300">31 days</span>}</b>
               {r.lastDay && <span className={muted}>{r.lastDay} · {r.lastStatus}</span>}</span>
             <span className="tabular-nums">{r.time}</span>
             <span className={`w-14 rounded-full py-1 text-center text-xs ${r.enabled ?
               "bg-green-100 text-green-800" : "bg-gray-200 text-gray-600"}`}>{r.enabled ? "On" : "Off"}</span>
           </button>)}
-          <button type="button" disabled={upload} onClick={() => edit({ ...blank(), kind: "template" })}
+          <button type="button" disabled={upload} onClick={() => mayLeave() && edit({ ...blank(), kind: "template" })}
             className="text-sm font-semibold text-violet-600">+ Add daily schedule</button>
         </div>
         <div className="flex items-center justify-between gap-3 border-t pt-3 dark:border-gray-700">
@@ -230,9 +273,13 @@ export default function PushComposer({ overview, reload, report, loading }) {
           {kind === "general" ? "General · Home" : "Template · Editor"}
         </button>)}
       </div>
-      {template ? <DesignPicker key={value.id} value={value} patch={patch} daily={daily} /> :
+      {template ? <DesignPicker key={value.id} value={value} patch={patch} daily={daily} series={series} day={day} setDay={setDay} /> :
         <NotificationImageInput value={value.imageUrl || ""} disabled={busy}
           onBusyChange={setUpload} onChange={imageUrl => patch({ imageUrl })} />}
+      {greeting && !series && !loading && <p className="text-sm text-amber-700" role="alert">Update the alerts Worker and reload before saving this schedule.</p>}
+      {planned && !schedules.find(r=>r.id===value.id)?.greetingPlan?.enabled &&
+        <p className={muted}>Save this schedule to start using the 31 messages. Your daily time stays the same unless you change it.</p>}
+      {!planned && <>
       <label className="block text-sm font-semibold">Title
         <input className={input} maxLength={100} required value={value.title} onChange={e => patch({ title: e.target.value })} />
       </label>
@@ -251,6 +298,7 @@ export default function PushComposer({ overview, reload, report, loading }) {
         <b>{preview(value.title)}</b>
         <p>{preview(value.body)}</p>
       </div>
+      </>}
       {!daily && <div className="space-y-2">
         <label className="flex items-center gap-2 text-sm font-semibold">
           <input type="checkbox" className="size-4 accent-violet-600" checked={!!value.testOnly}
@@ -261,7 +309,7 @@ export default function PushComposer({ overview, reload, report, loading }) {
           onChange={e => patch({ testMobile: e.target.value.replace(/\D/g, "") })} />}
       </div>}
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
-      <button className={action + " w-full"} disabled={locks || (!daily && !overview.deviceCount)}>
+      <button className={action + " w-full"} disabled={locks || (!daily && !overview.deviceCount) || (greeting && !series)}>
         {busy ? daily ? "Saving…" : "Sending…" : upload ? "Uploading…" : daily ?
           value.enabled ? "Save & enable schedule" : "Save paused schedule" : value.testOnly ? "Send test only" : "Send Notification"}
       </button>
