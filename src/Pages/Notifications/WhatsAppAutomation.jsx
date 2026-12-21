@@ -1,9 +1,13 @@
 import { useFiveRows } from "../../components/FiveRows";
-import {alerts} from "../../Utils/cloudAlerts";
+import { alerts } from "../../Utils/cloudAlerts";
 import { useState, useEffect } from "react";
 
 const call = alerts("panelWhatsApp", { timeout: 175000 });
 const labels = {
+  incomplete: "Profile completion reminder",
+  payment: "Payment confirmation",
+  video: "Video ready",
+  inactive: "Inactive customer",
   signup: "Account created",
   profile: "Company profile created",
   activated: "Membership activated",
@@ -12,6 +16,10 @@ const labels = {
   design: "New template added",
 };
 const hints = {
+  incomplete: "After signup if no company profile exists. Minimum 5 minutes.",
+  payment: "Verified live payment only. Check for overlap with membership activation.",
+  video: "Live request ready for review. Checked every five minutes.",
+  inactive: "Opted-in customers only. Minimum 60 minutes. Default 2 days.",
   signup: "Once after signup OTP verification",
   profile: "New company profiles only",
   activated: "Verified live purchases only",
@@ -23,7 +31,7 @@ const terms = {
   name: "Customer name",
   app: "MLMLIVE",
   design: "New design name",
-  link: "Open design in editor",
+  link: "App or design link",
   company: "Company name",
   plan: "Plan name",
   service: "Service",
@@ -45,7 +53,7 @@ const input =
 const button =
   "rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50 hover:bg-emerald-50 dark:hover:bg-slate-800";
 const empty = { on: false, id: "", map: [], mediaUrl: "" };
-function Rule({ event, row, options, fields, update, days, setDays }) {
+function Rule({ event, row, options, fields, update, days, setDays, test, dirty }) {
   const t = options.find((x) => x.id === row.id);
   const select = (id) => {
     const next = options.find((x) => x.id === id);
@@ -65,6 +73,9 @@ function Rule({ event, row, options, fields, update, days, setDays }) {
           {labels[event]}
         </label>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hints[event]}</p>
+        <button type="button" className={button + " mt-3"} disabled={!t || dirty} onClick={() => test(event)}>
+          Test saved template
+        </button>
         {event === "early" && (
           <select
             aria-label="Days before expiry"
@@ -78,6 +89,36 @@ function Rule({ event, row, options, fields, update, days, setDays }) {
         )}
       </div>
       <div className="min-w-0 space-y-2">
+        <div className="grid gap-2 md:grid-cols-3 text-xs">
+          <label>
+            Sending mode
+            <select className={input} value={row.mode} onChange={(e) => update({ mode: e.target.value })}>
+              <option value="inherit">Follow global</option>
+              <option value="pilot">Pilot only</option>
+              <option value="live">Live if global Live</option>
+            </select>
+          </label>
+          <label>
+            {event === "inactive" ? "Inactive minutes" : "Delay in minutes"}
+            <input
+              type="number"
+              min="0"
+              className={input}
+              value={row.delay}
+              onChange={(e) => update({ delay: e.target.value })}
+            />
+          </label>
+          <label>
+            Daily cap · 0 means no cap
+            <input
+              type="number"
+              min="0"
+              className={input}
+              value={row.daily}
+              onChange={(e) => update({ daily: e.target.value })}
+            />
+          </label>
+        </div>
         <div className="grid gap-2 md:grid-cols-[1fr_11rem]">
           <select
             aria-label={labels[event] + " template"}
@@ -162,7 +203,7 @@ function Rule({ event, row, options, fields, update, days, setDays }) {
     </div>
   );
 }
-export default function WhatsAppAutomation() {
+export default function WhatsAppAutomation({ onChange, test }) {
   const [open, setOpen] = useState(true),
     [server, setServer] = useState(null),
     [draft, setDraft] = useState(null);
@@ -185,9 +226,7 @@ export default function WhatsAppAutomation() {
     if (
       action === "save" &&
       draft.scope === "live" &&
-      !window.confirm(
-        "Enable the selected WhatsApp messages for opted-in customers? Meta fees may apply.",
-      )
+      !window.confirm("Enable the selected WhatsApp messages for opted-in customers? Meta fees may apply.")
     )
       return;
     if (action === "load" && dirty && !window.confirm("Discard unsaved changes and reload?")) return;
@@ -196,14 +235,20 @@ export default function WhatsAppAutomation() {
     try {
       const { data } = await call({
         action,
-        ...(action === "save"
-          ? { revision: server.revision, syncedMs: server.syncedMs, config: draft }
-          : {}),
+        ...(action === "save" ? { revision: server.revision, syncedMs: server.syncedMs, config: draft } : {}),
       });
       const fresh = { scope: data.scope, pilot: data.pilot, days: data.days, rules: {} };
       for (const key of Object.keys(labels)) {
         const row = data.rules[key] || empty;
-        fresh.rules[key] = { id: row.id, on: row.on, map: row.map, mediaUrl: row.mediaUrl };
+        fresh.rules[key] = {
+          mode: row.mode || "inherit",
+          daily: row.daily || 0,
+          delay: row.delay ?? (key === "inactive" ? 2880 : key === "incomplete" ? 1440 : 0),
+          id: row.id,
+          on: row.on,
+          map: row.map,
+          mediaUrl: row.mediaUrl,
+        };
       }
       // A catalog sync never publishes unsaved changes or overrides a newer revision.
       if (action === "sync" && dirty && server.revision === data.revision) setServer(data);
@@ -212,6 +257,7 @@ export default function WhatsAppAutomation() {
         setDraft(fresh);
         setDirty(false);
       }
+      if (action !== "load") onChange?.();
       if (action !== "load")
         setFeedback({
           text:
@@ -261,12 +307,7 @@ export default function WhatsAppAutomation() {
             <button type="button" className={button} disabled={!!busy} onClick={() => run("load")}>
               Reload
             </button>
-            <button
-              type="button"
-              className={button}
-              disabled={!!busy || !server}
-              onClick={() => run("sync")}
-            >
+            <button type="button" className={button} disabled={!!busy || !server} onClick={() => run("sync")}>
               Sync Meta templates
             </button>
             <span className="text-xs">{time(server?.syncedMs)}</span>
@@ -305,7 +346,8 @@ export default function WhatsAppAutomation() {
                       {["Off", "Pilot · one customer", "Live"][i]}
                     </label>
                   ))}
-                  {draft.scope === "pilot" && (
+                  {(draft.scope === "pilot" ||
+                    Object.values(draft.rules).some((v) => v.mode === "pilot")) && (
                     <input
                       aria-label="Pilot mobile number"
                       type="tel"
@@ -317,8 +359,8 @@ export default function WhatsAppAutomation() {
                   )}
                 </div>
                 <p className="mt-2 text-xs leading-5">
-                  Only opted-in customers receive messages. Pilot sends real messages for real events.
-                  Changes take effect on save. Pause stops new sends immediately.
+                  Only opted-in customers receive messages. Pilot sends real messages for real events. Changes
+                  take effect on save. Pause stops new sends immediately.
                 </p>
               </div>
               {Object.keys(labels).map((key) => (
@@ -326,7 +368,13 @@ export default function WhatsAppAutomation() {
                   key={key}
                   event={key}
                   row={draft.rules[key]}
-                  options={key === "design" ? server.templates.filter(t => t.category === "MARKETING") : server.templates}
+                  test={test}
+                  dirty={dirty || !!busy}
+                  options={
+                    ["inactive", "design"].includes(key)
+                      ? server.templates.filter((t) => t.category === "MARKETING")
+                      : server.templates
+                  }
                   fields={server.fields[key] || []}
                   days={draft.days}
                   setDays={(days) => edit({ days })}

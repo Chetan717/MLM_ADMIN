@@ -24,7 +24,7 @@ const sections = [
   { id: "communication", label: "Communication", icon: "M5 11a7 7 0 0 1 14 0v2l2 4H3l2-4zM10 21h4M12 2v2", entries: [
     { id: "popups", label: "App Popups" },
     { id: "notifications", label: "App Notifications" },
-    { id: "whatsapp", link: "/notifications/whatsapp", label: "WhatsApp Messaging", ownerOnly: true },
+    { id: "whatsapp", link: "/notifications/whatsapp", label: "WhatsApp Automation", permissionId:"notifications" },
   ] },
   { id: "billing", label: "Finance & Billing", icon: "M2 9h20M6 15h4M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Z", entries: [
     { id: "userdashboard", label: "Subscription Dashboard" },

@@ -27,7 +27,7 @@ import Notifications from "./Pages/Notifications/Notifications";
 import DeleteRequests from "./Pages/DeleteRequests";
 import { lazy, Suspense } from "react";
 
-const WhatsAppAutomation = lazy(() => import("./Pages/Notifications/WhatsAppAutomation"));
+const WhatsAppAutomation = lazy(() => import("./Pages/Notifications/WhatsAppStudio"));
 const ExpenseManager = lazy(() => import("./Pages/ExpenseManager/ExpenseManager"));
 const PopupManagement = lazy(() => import("./Pages/Popups/PopupManagement"));
 const Payments = lazy(() => import("./Pages/Payments/Payments"));
@@ -40,10 +40,9 @@ import { RetainedAdminRoutes } from "./components/RetainedAdminViews.jsx";
 
 function WhatsAppPage() {
   const { session } = useAdminAuth();
-  if (!isMaster(session)) return <Navigate to="/" replace />;
+  if (!isMaster(session) && !session?.assigntab?.includes("notifications")) return <Navigate to="/" replace />;
   return <main className="mx-auto max-w-6xl p-4 md:p-8">
-    <h1 className="mb-5 text-2xl font-bold dark:text-white">WhatsApp Messaging</h1>
-    <WhatsAppAutomation />
+    <WhatsAppAutomation master={isMaster(session)} />
   </main>;
 }
 

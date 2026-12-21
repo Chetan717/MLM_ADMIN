@@ -9,7 +9,7 @@ const PAGE_LABELS = {
   payments:      "Razorpay Payments",
   plans:         "App Plans",
   notifications: "App Notifications",
-  whatsapp: "WhatsApp Messaging",
+  whatsapp: "WhatsApp Automation",
   "video-editing": "Video Editing Service",
   taskmanagement: "Task Management",
   templates:     "Templates",
