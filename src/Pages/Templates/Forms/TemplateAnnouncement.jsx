@@ -3,6 +3,7 @@ import { Bell, CircleCheck, Comment, Display, PaperPlane } from "@gravity-ui/ico
 import { useNavigate } from "react-router";
 import { useAdminAuth } from "../../../Auth/AdminAuthContext";
 import { alertInfo, getWhatsAppMode, sendAlert } from "./templateAlerts";
+import PopupFrequency, { frequencyLabel } from "../../Popups/PopupFrequency";
 import "./TemplateAnnouncement.css";
 
 const channels = [
@@ -84,7 +85,7 @@ function LivePreview({ channel, draft, template, image }) {
       </div>
       <p>
         {popup
-          ? "Shown on Home for " + draft.hours + " hours"
+          ? frequencyLabel(draft.displayFrequency) + " · " + draft.hours + " hours"
           : "Expanded view · appearance varies by device"}
       </p>
     </div>
@@ -105,7 +106,7 @@ export default function TemplateAnnouncement({ template, companyName, onDone, on
       body: "Explore " + info.label + " and create your design in MLMLIVE.",
       choice: info.key,
     };
-    return { push: { ...initial }, popup: { ...initial, hours: 24 } };
+    return { push: { ...initial }, popup: { ...initial, hours: 24, displayFrequency: "once" } };
   });
   const [tab, setTab] = useState("push");
   const [wa, setWa] = useState(null);
@@ -185,6 +186,7 @@ export default function TemplateAnnouncement({ template, companyName, onDone, on
               session,
               choice: drafts[key]?.choice,
               hours: drafts[key]?.hours,
+              displayFrequency: drafts[key]?.displayFrequency,
               title: drafts[key]?.title.trim(),
               body: drafts[key]?.body.trim(),
               mode: wa,
@@ -395,6 +397,13 @@ export default function TemplateAnnouncement({ template, companyName, onDone, on
                   </label>
                 )}
               </div>
+              {active === "popup" && (
+                <PopupFrequency
+                  value={draft.displayFrequency}
+                  disabled={busy}
+                  onChange={(displayFrequency) => update({ displayFrequency })}
+                />
+              )}
               {missing && (
                 <p role="alert" className="ann-err">
                   Complete the {missing === "push" ? "notification" : "popup"} title and message.

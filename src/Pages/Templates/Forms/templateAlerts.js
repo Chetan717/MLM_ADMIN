@@ -55,7 +55,7 @@ export async function getWhatsAppMode() {
 
 export async function sendAlert(
   channel,
-  { template: t, session, title, body, mode, choice, hours = 24 },
+  { template: t, session, title, body, mode, choice, hours = 24, displayFrequency = "once" },
 ) {
   const info = alertInfo(t, session, choice);
   const id = "new-" + t.id;
@@ -90,6 +90,7 @@ export async function sendAlert(
     }
   }
   if (channel === "popup") {
+    if (!["once", "every_open"].includes(displayFrequency)) throw new Error("Choose how often to show this popup.");
     if (![6, 12, 24, 48, 72].includes(hours)) throw new Error("Select a popup duration.");
     const before = await loadPopupSettings(session, true);
     const existing = before.campaigns[id];
@@ -100,6 +101,7 @@ export async function sendAlert(
         existing.templateId !== t.id ||
         existing.announcementGraphic !== info.key ||
         existing.announcementHours !== hours ||
+        (existing.displayFrequency ?? "once") !== displayFrequency ||
         existing.title !== title ||
         existing.message !== body ||
         existing.version !== 1
@@ -136,6 +138,7 @@ export async function sendAlert(
         endsAt: new Date(Date.now() + hours * 3600000).toISOString(),
         announcementGraphic: info.key,
         announcementHours: hours,
+        displayFrequency,
         announcementRevision: before.revision + 1,
       };
       const next = await savePopupSettings(session, {
