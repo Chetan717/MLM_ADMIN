@@ -264,6 +264,75 @@ function Replies({ rows, menus, media, change }) {
     </div>
   );
 }
+function DirectMenu({ config, change, save }) {
+  const order = config.directIds;
+  if (!Array.isArray(order)) return <p>Update the mlmlive-alerts Worker to edit the direct list.</p>;
+  const nodes = new Map(config.menus.map((n) => [n.id, n]));
+  const available = (id) => {
+    for (let i = 0; i <= config.menus.length; i++) {
+      if (id === "root") return true;
+      const m = nodes.get(id);
+      if (!m?.enabled) return false;
+      id = m.parent;
+    }
+    return false;
+  };
+  const rows = order.filter(available);
+  const update = (i, value) => {
+    const ids = [...order],
+      other = ids.indexOf(value);
+    if (other !== -1) ids[other] = ids[i];
+    ids[i] = value;
+    change({ directIds: ids.filter(Boolean) });
+  };
+  return (
+    <div className="wscard">
+      <div className="wsrow">
+        <h2>Main Menu · {rows.length ? rows.length + " direct options" : "Top-level categories"}</h2>
+        <span className="wsfill" />
+        <button className="wson" onClick={save}>
+          Save main menu
+        </button>
+      </div>
+      <p>
+        Hi → Main Menu → choose one service → Send. Other services stay available by keyword. Existing
+        WhatsApp messages keep their old list.
+      </p>
+      <details>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>Edit direct options and preview</summary>
+        <div className="wssplit">
+          <div>
+            <p>Choose up to 10. Selecting an existing option swaps places. Clear all to use categories.</p>
+            {Array.from({ length: Math.min(order.length + 1, 10) }, (_, i) => (
+              <label key={i}>
+                Option {i + 1}
+                <select value={order[i] || ""} onChange={(e) => update(i, e.target.value)}>
+                  <option value="">{order[i] ? "Remove from list" : "Choose a service"}</option>
+                  {config.menus.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.title}
+                      {!available(m.id) ? " · Off" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+          <div className="wspreview">
+            <div>{config.greeting.replaceAll("{name}", "दोस्त")}</div>
+            <strong>Main Menu</strong>
+            <b>MLMLIVE</b>
+            {rows.length ? (
+              rows.map((id) => <div key={id}>{nodes.get(id).title}</div>)
+            ) : (
+              <div>Top-level categories</div>
+            )}
+          </div>
+        </div>
+      </details>
+    </div>
+  );
+}
 function Menus({ config, change, media, keyword, save }) {
   const prop = keyword ? "keywords" : "menus",
     rows = config[prop];
@@ -296,9 +365,10 @@ function Menus({ config, change, media, keyword, save }) {
       : sorted.filter((x) => x.parent === p).flatMap((x) => [{ ...x, depth }, ...tree(x.id, depth + 1)]);
   const listed = keyword ? sorted : tree("root");
   const preview = keyword ? row?.target : row?.id;
-  const children = config.menus
-    .filter((x) => x.enabled && x.parent === preview)
-    .sort((a, b) => a.order - b.order);
+  const children =
+    preview === "root" && config.directIds?.length
+      ? config.directIds.map((id) => config.menus.find((m) => m.id === id && m.enabled)).filter(Boolean)
+      : config.menus.filter((x) => x.enabled && x.parent === preview).sort((a, b) => a.order - b.order);
   const responses =
     keyword && row?.target ? config.menus.find((x) => x.id === row.target)?.replies : row?.replies;
   const disabledParents = new Set([row?.id]);
@@ -355,13 +425,13 @@ function Menus({ config, change, media, keyword, save }) {
               ))}
               {children.length > 0 && (
                 <div>
-                  {children.slice(0, 8).map((x) => (
+                  {children.slice(0, preview === "root" && children.length <= 10 ? 10 : 8).map((x) => (
                     <strong key={x.id}>
                       {x.title}
                       <small>{x.description}</small>
                     </strong>
                   ))}
-                  {children.length > 8 && <strong>Next ›</strong>}
+                  {children.length > (preview === "root" ? 10 : 8) && <strong>Next ›</strong>}
                 </div>
               )}
               <strong>MAIN MENU</strong>
@@ -398,7 +468,11 @@ function Menus({ config, change, media, keyword, save }) {
                       const rest = rows.filter((m) => m.id !== row.id);
                       if (keyword) write(rest);
                       else
-                        change({ menus: rest, keywords: config.keywords.filter((k) => k.target !== row.id) });
+                        change({
+                          menus: rest,
+                          directIds: config.directIds?.filter((id) => id !== row.id),
+                          keywords: config.keywords.filter((k) => k.target !== row.id),
+                        });
                       set("");
                     }
                   }}
@@ -750,6 +824,7 @@ function Records({ inbox, master, run }) {
                 {[...thread.items].reverse().map((r) => (
                   <div key={r.id} className={r.event !== "incoming" ? "wsout" : ""}>
                     {r.text || r.kind}
+                    {r.reason && <div>{r.reason}</div>}
                     <small>
                       {stamp(r.waAt)} · {r.state}
                     </small>
@@ -999,14 +1074,15 @@ export default function WhatsAppStudio({ master }) {
                 ))}
               </div>
               <p>
-                For Live, test signup, tap PROFILE KAISE BANAYE, tap MAIN MENU and select a list row. Check
-                delivery, then refresh this checklist.
+                For Live, test signup, tap PROFILE KAISE BANAYE, tap MAIN MENU, select a list row and press
+                Send. Check delivery, then refresh this checklist.
               </p>
             </>
           )}
         </div>
       )}
       {tab === "Overview" && <Reports run={run} />}
+      {draft && tab === "Main menu" && <DirectMenu config={draft} change={edit} save={save} />}
       {draft && ["Main menu", "Keywords"].includes(tab) && (
         <Menus
           key={tab}
