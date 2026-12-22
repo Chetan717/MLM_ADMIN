@@ -1,3 +1,5 @@
+// MLMLIVE monitoring v2
+import { mirror as monMirror } from '../CloudMonitor/client.mjs';
 import { useFiveRows } from "../../components/FiveRows";
 import PaymentCleanup from "./PaymentCleanup";
 import PaymentReview, { RepairCredits } from "./PaymentReview";
@@ -55,6 +57,7 @@ export default function Payments() {
           { force },
         );
         if (run === generation.current) {
+          if (auth.currentUser && master && session?.actorType==="owner") void monMirror("orders",next.items);
           if (cursor && next.items.length) records.setPage(n=>n+1);
           setData((previous) => ({
             ...next,

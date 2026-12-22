@@ -1,3 +1,7 @@
+// MLMLIVE monitoring v2
+import { useEffect as monEffect } from 'react';
+import { useAdminAuth as useMonAdmin } from '../../Auth/AdminAuthContext';
+import { mirror as monMirror } from '../CloudMonitor/client.mjs';
 import { BrowseRecords } from "../../components/DocumentPages";
 import QuickLead from "./QuickLead";
 import { reportRows } from "../../Utils/reportDirectory";
@@ -538,6 +542,9 @@ export default function Leads() {
 
     return { leads: list, planOnlyCount };
   }, [users, profiles, subs, leadMgmt, includePlanOnly]);
+  const {session:monSession}=useMonAdmin();
+  monEffect(()=>{if(monSession?.actorType==="owner" && fetched && !loading && !error)
+    void monMirror("leads",leads);},[monSession,leads,fetched,loading,error]);
 
   // ── Unique companies for filter ──────────────────────────
   const companyOptions = useMemo(() => {

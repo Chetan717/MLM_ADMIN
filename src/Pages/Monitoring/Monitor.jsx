@@ -408,14 +408,14 @@ function Ring({ items, title, hint, center }) {
     </section>
   );
 }
-function Screen({ root, session, totals, busy, error, close }) {
+function Screen({ root, session, totals, busy, error, close, initialPage="life", cloud }) {
   const doc = root.ownerDocument,
     win = doc.defaultView;
   const source = useSyncExternalStore(watch, () => snapshot(session));
   const [hi, language] = useState(true),
     t = (en, hindi) => (hi ? hindi : en);
   const [nav, setNav] = useState(""),
-    [page, setPage] = useState("life"),
+    [page, setPage] = useState(initialPage),
     [mode, setMode] = useState("today"),
     [company, setCompany] = useState("");
   const details = useRef(null);
@@ -546,6 +546,15 @@ function Screen({ root, session, totals, busy, error, close }) {
         "Only data already loaded by User Leads or the Subscription Dashboard in this session is used. No extra user query runs here.",
         "इसी सेशन में पहले से खुली User Leads या Subscription Dashboard रिपोर्ट का डेटा ही यहाँ दिखेगा। यह पेज यूज़र की लिस्ट अलग से नहीं मँगाता।",
       );
+  const [segment,chooseSegment]=useState("all");
+  const journeys=useMemo(()=>{
+    if(!data.profileReady||!data.userReady)return [];
+    const groups=[[],[],[],[]];
+    for(const user of data.users) groups[(user.profiles?2:0)+(user.latest?1:0)].push(user);
+    return groups;
+  },[data]);
+  const segmentNames=[t("No profile or download record","प्रोफ़ाइल और डाउनलोड दोनों नहीं मिले"),t("Download without matched profile","डाउनलोड मिला, प्रोफ़ाइल नहीं"),t("Profile only","प्रोफ़ाइल बनी, डाउनलोड नहीं मिला"),t("Profile and download","प्रोफ़ाइल और डाउनलोड दोनों मिले")];
+  const selectedSegment=journeys.length && segment!=="all" ? journeys[segment] : data.users;
   const stats = [
     [
       "users",
@@ -1050,6 +1059,8 @@ function Screen({ root, session, totals, busy, error, close }) {
               </button>
             </nav>
           )}
+          {home&&<div className="modeBanner"><span>MLMLIVE · 3.0</span><b>{t("Admin snapshot","एडमिन रिपोर्ट")}</b>
+          {cloud&&<button onClick={cloud}>{t("Cloudflare reports","क्लाउडफ़्लेयर रिपोर्ट")} →</button>}</div>}
           {busy && (
             <p role="status">
               {t("Loading existing report…", "रिपोर्ट लोड हो रही है…")}
@@ -1077,6 +1088,12 @@ function Screen({ root, session, totals, busy, error, close }) {
                   details.current.showModal();
                 }}
               />
+              <section className="card dataNote">
+                <div className="sectionhead"><h2>{t("Profile to download","प्रोफ़ाइल से डाउनलोड तक")}</h2>
+                <button className="link" onClick={()=>go("users")}>{t("View users","यूज़र देखें")} →</button></div>
+                {journeys.length?<><div className="journeyBar">{journeys.map((g,i)=><div key={i} style={{width:(100*g.length/(loaded||1))+"%",background:colors[i]}}/>)}</div>
+                <div className="journeyOptions">{journeys.map((g,i)=><button key={i} onClick={()=>{chooseSegment(i);go("users")}}><span><i style={{background:colors[i]}}/>{segmentNames[i]}</span><strong>{num(g.length)} · {pct(g.length,loaded)}</strong></button>)}</div></>:<p>{reportHelp}</p>}
+              </section>
               {help}
               <dialog
                 className="directoryView"
@@ -1235,6 +1252,9 @@ function Screen({ root, session, totals, busy, error, close }) {
                   )}
                   {page === "users" && (
                     <>
+                      {journeys.length>0&&<><div className="filtersRow"><select aria-label="Lifetime segment" value={segment} onChange={e=>chooseSegment(e.target.value)} style={{maxWidth:"100%"}}><option value="all">{t("All users","सभी यूज़र")}</option>{segmentNames.map((n,i)=><option key={i} value={i}>{n}</option>)}</select></div>
+                      <div key={segment}>{userTable(co?selectedSegment.filter(u=>u.profiles?.has(co)):selectedSegment,t("Lifetime · selected segment","लाइफटाइम · चुना हुआ समूह"),true)}</div></>}
+
                       <Grid
                         items={daily}
                         sparks={sparks}

@@ -1,3 +1,10 @@
+// MLMLIVE monitoring v2
+import { lazy as monLazy,Suspense as MonSuspense } from 'react';
+import { useLocation as useMonitorLocation,useNavigate as useMonitorNavigate } from 'react-router';
+import { useActiveAdminTab as useMonitorTab } from '../Context/AdminTabContext';
+import { useAdminAuth as useMonitorAuth } from '../Auth/AdminAuthContext';
+import { mirror as monMirror } from './CloudMonitor/client.mjs';
+const MonWindow=monLazy(()=>import('./CloudMonitor/Monitor.jsx'));
 import { Component, useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useActiveAdminTab } from "../Context/AdminTabContext";
@@ -167,6 +174,14 @@ function AccessDenied() {
 }
 
 export default function Home() {
+  const mLocation=useMonitorLocation(), mNavigate=useMonitorNavigate(),mActive=useMonitorTab();
+  const {session:mSession}=useMonitorAuth();
+  const mEnabled=import.meta.env.VITE_MONITOR_ENABLED==="1";
+  const mOwner=mSession?.role==="Master Admin" && mSession?.actorType==="owner";
+  const mRequested=new URLSearchParams(mLocation.search).get("monitor")==="1";
+  const params=new URLSearchParams(mLocation.search);
+  const mOpen=mEnabled && mRequested && mOwner && mSession?.id && mSession.id===mSession.ownerAdminId && params.get("view")==="cloud";
+  const startPage = ["daily","compare","users","poster"].includes(params.get("view")) ? params.get("view") : "life";
   const active = useActiveAdminTab();
   const location = useLocation();
   const navigate = useNavigate();
@@ -300,33 +315,33 @@ export default function Home() {
     }
   }, [hasTabAccess, isMasterAdmin]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => { if(!mOpen && !data) void fetchAll(); }, [fetchAll,mOpen]);
+  useEffect(()=>{if(mEnabled && mOwner && data)void monMirror("home",data);},[mEnabled,mOwner,data]);
 
   // ── Access denied ──────────────────────────────────────────────────────────
   if (!hasTabAccess) return <AccessDenied />;
+  if(mOpen) return mActive ? <MonitoringBoundary close={()=>mNavigate("/",{replace:true})}><MonSuspense fallback={<p>Opening monitoring…</p>}><MonWindow close={()=>mNavigate("/",{replace:true})}/></MonSuspense></MonitoringBoundary> : null;
 
   if (monitoring) return (
     <MonitoringBoundary close={()=>navigate("/", {replace:true})}>
     <Suspense fallback={<div className="p-6"><button onClick={()=>navigate("/", {replace:true})}>← Admin</button> · Loading dashboard…</div>}>
-      <Monitor session={session} totals={data} busy={loading} error={error}
+      <Monitor key={startPage} initialPage={startPage} cloud={mEnabled && mOwner && mSession.id===mSession.ownerAdminId ? ()=>navigate("/?monitor=1&view=cloud") : null} session={session} totals={data} busy={loading} error={error}
         close={()=>navigate("/", {replace:true})}/>
     </Suspense>
     </MonitoringBoundary>
   );
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto">
-      {/* Welcome banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-blue-700 p-6 text-white shadow-xl shadow-violet-500/20">
+      <div className="relative overflow-hidden rounded-2xl p-6 text-white" style={{background:"linear-gradient(114deg,#10233e 0%,#19395e 80%,#224872)"}}>
         <div className="relative z-10 flex items-center justify-between flex-wrap gap-3">
           <div>
-            <p className="text-violet-200 text-sm font-medium mb-1">{greet} 👋</p>
-            <h2 className="text-2xl font-bold mb-1" style={{ fontFamily: "'Syne', sans-serif" }}>
-              Welcome back, {adminInfo.name || "Admin"}!
-            </h2>
-            <p className="text-violet-200 text-sm">Here's a live overview of your MLMLIVE platform.</p>
+            <p style={{color:"#ffcf6d",fontSize:12,fontWeight:750,letterSpacing:1.4}}>MLMLIVE · USER MONITORING 3.0</p>
+            <h2 className="text-2xl font-bold my-2">{greet}, {adminInfo.name || "Admin"}</h2>
+            <div className="flex flex-wrap gap-2">
+            {[[ "life","Lifetime Overview" ],["daily","Daily Tracking"],["compare","Compare periods"],["users","User journey"],["poster","Downloads"],...(mEnabled && mOwner && mSession.id===mSession.ownerAdminId?[["cloud","Cloudflare reports"]]:[])].map(([view,title],i)=>
+              <button type="button" key={view} style={{padding:"10px 14px",borderRadius:10,color:i?"white":"#142b49",background:i?"#ffffff17":"#ffca60",border:"1px solid #ffffff38",fontWeight:650}} onClick={()=>navigate("/?monitor=1&view="+view)}>{title} ↗</button>)}
+            </div>
           </div>
-          <button type="button" onClick={()=>navigate("/?monitor=1")}
-            className="rounded-xl bg-white px-4 py-2 text-sm font-bold text-indigo-700">Open monitoring →</button>
           <button
             onClick={fetchAll}
             disabled={loading}

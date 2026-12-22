@@ -263,3 +263,12 @@ dialog.directoryView:not([open]) {
     padding: 12px;
   }
 }
+.modeBanner,.journeyOptions button,.journeyOptions span{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.modeBanner{margin-bottom:18px;color:#58708e;font-size:13px}
+.modeBanner span{font-weight:800;background:#142b49;color:#ffcf65;padding:6px 10px;border-radius:8px;letter-spacing:1px}
+.modeBanner button{color:#244dbc;font-weight:700;margin-left:auto}
+.journeyBar{display:flex;overflow:hidden;height:14px;border-radius:12px;background:#e5edf5;margin:16px 0}
+.journeyOptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.journeyOptions button{background:#f4f7fc;color:#324866;justify-content:space-between;padding:13px;border-radius:10px;text-align:left}
+.journeyOptions button:hover{background:#edf2ff}
+.journeyOptions i{width:10px;height:10px;border-radius:50%}

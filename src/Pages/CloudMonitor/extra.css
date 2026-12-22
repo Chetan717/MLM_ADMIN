@@ -1,0 +1,48 @@
+#shell {min-height:100dvh}
+#main main{max-width:1640px;margin-inline:auto;padding-bottom:60px}
+aside{overflow-y:auto}
+#main .mhead, .mfilters {display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#main .mhead {justify-content:space-between}
+#main .mhead h2{font-size:1.1rem;line-height:1.45;letter-spacing:-.02em}
+#main .mhead small{color:var(--muted)}
+#main .mbtn,#main input,#main select {appearance:auto;min-height:38px;font:600 .89rem DM,Hindi,Arial,sans-serif;padding:8px 12px;border:1px solid #dce3ed;border-radius:11px;background:white;max-width:100%;color:#23395a}
+#main .mbtn:hover{background:#f0f5ff}
+#main .mbtn:disabled{opacity:.42;pointer-events:none}
+#main .mlink{color:#284fca;font-weight:650;text-align:left;overflow-wrap:anywhere}
+#main .mlink:hover{text-decoration:underline}
+#main .mfilters select{max-width:min(210px,100%)}
+#main .mfilters{min-width:0}
+#main .listCard .mhead{margin-bottom:14px}
+#main .listCard table{border-collapse:collapse;min-width:530px}
+#main .listCard td{padding:14px 12px;max-width:310px;overflow-wrap:anywhere;text-align:left;color:#354c6c;font-variant-numeric:tabular-nums}
+#main .listCard th{background:#f5f8fd;padding:13px 12px;white-space:nowrap}
+#main .pager{margin-top:16px;justify-content:flex-start;flex-wrap:wrap}
+#main .pager small{margin-left:auto;color:var(--muted)}
+#main .pair{gap:16px;overflow-wrap:anywhere}
+#main .pair strong{text-align:right}
+#main .mring{margin:16px auto;display:grid;place-items:center;width:156px;aspect-ratio:1;border-radius:100%}
+#main .mring b{border-radius:100%;background:white;width:76%;height:76%;display:grid;place-items:center;font-size:1.7rem}
+#main .mdot{display:inline-block;width:11px;height:11px;margin-right:8px;border-radius:50%}
+#main .mwarn,#mstatus:not(:empty){padding:14px 16px;border-radius:12px;background:#fff2da;color:#804611;font-weight:600;overflow-wrap:anywhere}
+#mstatus:empty{display:none}
+#mstatus:not(:empty){background:#e6eeff;color:#193d9f}
+#main .metricname{white-space:normal;line-height:1.35}
+#main .metric .tile{flex-shrink:0}
+#main .heading{flex-wrap:wrap;gap:13px}
+#main .clearHome{grid-template-columns:minmax(0,1fr)}
+#main .sectionmenu>div{display:flex;flex-wrap:wrap}
+#main .sectionmenu>div button {padding:8px 14px}
+#main .metric .compare{min-height:20px}
+#main .metric .num b{font-size:clamp(1.6rem,2.1vw,2.3rem)}
+#main .mhead select{appearance:auto}
+@media(max-width:820px){
+#main .twocol{grid-template-columns:minmax(0,1fr)}
+#main .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+#main .mfilters input,#main .mfilters select,#main .mbtn{font-size:.82rem;padding-inline:8px}
+#main .metrics .num b{font-size:1.55rem}
+#main .metricname{flex-wrap:wrap;font-size:.83rem}
+#main .listCard{padding:14px}
+#main .sectionmenu>div button {font-size:.86rem;padding:8px 10px}
+#main .tools{gap:6px}
+}
+@media(max-width:370px){#main .stats{grid-template-columns:minmax(0,1fr)}}

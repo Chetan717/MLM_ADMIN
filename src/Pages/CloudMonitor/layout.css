@@ -1,0 +1,265 @@
+/* Scoped to the dashboard frame. */
+.tools .exit {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  white-space: nowrap;
+}
+.metric .compare {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.metric .num b {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+article.metric:hover {
+  transform: none;
+}
+.clearHome .twocol {
+  margin: 0;
+}
+.clearHome > * {
+  min-width: 0;
+}
+.note,
+.dataNote p {
+  font-size: 0.9rem;
+  line-height: 1.65;
+  color: #566b88;
+  margin: 0.65rem 0;
+  overflow-wrap: anywhere;
+}
+.dataNote p:last-child {
+  margin-bottom: 0;
+}
+.pair,
+.pager,
+.dotKey,
+.filtersRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pair {
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.pair strong {
+  color: var(--ink);
+}
+.dotKey {
+  font-size: 0.86rem;
+  color: #455675;
+}
+.dotKey b {
+  margin-left: auto;
+  color: var(--ink);
+}
+.plotChart {
+  width: 100%;
+  max-height: 265px;
+  margin: auto 0;
+  overflow: visible;
+}
+.plotChart text {
+  font-size: 13px;
+  fill: #627898;
+}
+.legend {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.listCard,
+.dataNote {
+  padding: 22px;
+  min-width: 0;
+}
+.scroller {
+  overflow: auto;
+}
+.listCard table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 0.9rem;
+  text-align: left;
+}
+.listCard td,
+.listCard th {
+  padding: 12px 10px;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid #e6ebf1;
+  color: #364d6b;
+  text-align: left;
+}
+.listCard td strong,
+.listCard td small {
+  display: block;
+}
+.listCard th {
+  background: #f5f8fc;
+  color: #61748d;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.pager {
+  justify-content: flex-end;
+  margin-top: 14px;
+  gap: 6px;
+}
+.pager small {
+  margin-right: auto;
+}
+.pager button,
+.filtersRow select,
+.filtersRow input,
+.listCard input,
+.csvNotice button {
+  color: #173353;
+  font: inherit;
+  border: 1px solid #dae4f1;
+  border-radius: 10px;
+  background: white;
+  padding: 9px 12px;
+  min-height: 40px;
+}
+.pager button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.filtersRow select {
+  max-width: 190px;
+  font-weight: 650;
+  font-size: 0.9rem;
+}
+.filtersRow {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.datesLocal {
+  margin: 14px 0;
+}
+.listCard input {
+  width: min(295px, 100%);
+  margin: 5px 0 12px;
+}
+.csvNotice {
+  background: #fff6dd;
+  padding: 10px;
+  color: #72500e;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+[role="alert"] {
+  color: #a22f28;
+  padding: 14px;
+}
+.dataNote input {
+  max-width: 100%;
+}
+#main .sectionhead {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lang {
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .dataNote,
+  .listCard {
+    padding: 15px;
+  }
+  .heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .filtersRow select {
+    max-width: 47%;
+    padding: 8px;
+  }
+  .filtersRow {
+    width: 100%;
+  }
+  .listCard td,
+  .listCard th {
+    padding: 11px 7px;
+  }
+  .listCard td {
+    min-width: 96px;
+  }
+  .metric .compare {
+    font-size: 0.75rem;
+  }
+  .metric .num b {
+    font-size: 1.45rem;
+  }
+  .ringlabels {
+    gap: 7px;
+  }
+  .dotKey {
+    font-size: 0.8rem;
+  }
+  .heading .date {
+    font-size: 0.79rem;
+  }
+}
+@media (max-width: 480px) {
+  .tools > .icon,
+  .smallbrand b {
+    display: none;
+  }
+  .tools .exit {
+    padding: 5px 8px;
+  }
+  .tools .lang {
+    display: flex;
+    font-size: 0.8rem;
+  }
+  .metricname {
+    white-space: normal;
+  }
+  .metric .tile {
+    flex-shrink: 0;
+  }
+}
+.filtersRow select {
+  appearance: auto;
+}
+.pager button:focus-visible,
+.navitem:focus-visible,
+.dashTabs button:focus-visible {
+  outline: 3px solid #5999ff;
+  outline-offset: -3px;
+}
+dialog.directoryView {
+  inset: 0;
+  margin: auto;
+  padding: 22px;
+  max-height: 85dvh;
+  max-width: min(92vw, 820px);
+  width: 100%;
+  height: fit-content;
+  overflow: auto;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+dialog.directoryView:not([open]) {
+  display: none;
+}
+.directoryView .listCard {
+  margin: 10px 0 16px;
+}
+@media (max-width: 640px) {
+  .directoryView .listCard,
+  dialog.directoryView {
+    padding: 12px;
+  }
+}
