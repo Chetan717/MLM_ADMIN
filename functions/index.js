@@ -3052,3 +3052,4 @@ exports.panelDeleteLeadUsers = onCall(
 
 // Only the private queue runner is deployed. The timer lives in mlmlive-alerts.
 exports.mlmMaintenanceRun = require("./maintenanceBridge.cjs").make(db, require("./maintenance-pin.json"));
+Object.assign(exports, require("./firebasePush")({db, FieldValue, requireAssignedAdminTab, requireMasterAdmin, authenticatedMobile, hash, rateLimit, readCatalogJson, catalogKey, templateQuery, serializeTemplate, R2_FUNCTION_SECRETS}));

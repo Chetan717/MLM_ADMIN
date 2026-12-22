@@ -20,6 +20,7 @@ export default function Notifications() {
     campaigns: [],
   });
 
+  const [changing, setChanging] = useState("");
   const [selected, setSelected] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
@@ -51,6 +52,25 @@ export default function Notifications() {
       setLoading(false);
     }
   }, []);
+
+  const switchPush = async action => {
+    if (changing || loading) return;
+    if (action === "live" && !window.confirm("I received the test on my phone. Enable all saved schedules and allow broadcasts?")) return;
+    if (action === "pause" && !window.confirm("Pause new broadcasts and schedules? A send already in progress may finish.")) return;
+    try {
+      setChanging("Working…");
+      if (action === "import") {
+        let done = false;
+        while (!done) {
+          const {data} = await alerts("import")({});
+          done = data.done;
+          setChanging("Checked " + (data.scanned ?? data.total) + " records…");
+        }
+      } else await alerts(action)({confirmed:action==="live"});
+      setStatus({type:"ok",text: action==="import" ? "Import finished. Send a test to one account." : action==="live" ? "Firebase broadcasts enabled." : "New broadcasts paused."});
+    } catch(e) { setStatus({type:"error", text:messageOf(e)}); }
+    finally { await load(); setChanging(""); }
+  };
 
   const canNotify =
     session?.role === "Master Admin" ||
@@ -151,10 +171,23 @@ export default function Notifications() {
         </p>
       </div>
 
+      {overview.fb && <section className="mb-5 rounded-2xl border border-violet-200 bg-violet-50 p-4 text-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><div className="text-xs font-bold uppercase tracking-wider text-violet-700">Firebase push</div>
+            <h2 className="mt-1 font-bold">{overview.fb.live ? "Live" : overview.fb.done ? "Test only" : "Import devices and schedules"}</h2>
+            <p className="mt-1 text-sm">{overview.fb.live ? "Manual sends and enabled schedules are active." : !overview.fb.done ? "Keep the updated Worker active during import. No messages will be sent." : "Send a one-account test. Confirm delivery on the phone before going live."}</p>
+          </div>
+          {canDeleteHistory && <button type="button" disabled={loading||!!changing||(overview.fb.done&&!overview.fb.live&&!overview.fb.canActivate)}
+            onClick={()=>switchPush(!overview.fb.done?"import":overview.fb.live?"pause":"live")}
+            className="rounded-xl bg-violet-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">
+            {changing || (!overview.fb.done ? (overview.fb.scanned ? "Resume import" : "Import devices & schedules") : overview.fb.live ? "Pause broadcasts" : "Confirm delivery & go live")}
+          </button>}
+        </div>
+      </section>}
       {status && <p role="status" className={`mb-4 rounded-xl p-3 text-sm ${status.type === "ok" ?
         "bg-green-50 text-green-900" : "bg-red-50 text-red-800"}`}>{status.text}</p>}
       <div className="grid gap-6 lg:grid-cols-[1fr_.95fr]">
-        <PushComposer overview={overview} reload={load} report={setStatus} loading={loading} />
+        <PushComposer overview={overview} reload={load} report={setStatus} loading={loading||!!changing} />
         <section className="min-w-0">
           <button type="button" disabled={loading} onClick={load}
             className="mb-3 text-sm font-semibold text-violet-600">Refresh status</button>

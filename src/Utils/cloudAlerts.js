@@ -1,4 +1,5 @@
-import { auth } from "../../Firebase";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import { app, auth } from "../../Firebase";
 // Public Worker URL only. Never put provider keys in Vite variables.
 const base = String(import.meta.env.VITE_ALERTS_URL || "")
   .trim()
@@ -37,16 +38,23 @@ async function post(name, body, type, timeout, anonymous) {
     clearTimeout(timer);
   }
 }
+const firebaseActions = new Set(["panelSendPushNotification","panelPushOverview","panelSavePushSchedule","panelDeletePushCampaigns","panelPushDesigns","panelPushCompanies","import","live","pause"]);
+const firebasePush = getFunctions(app, "asia-south1");
 export const alerts =
   (name, options = {}) =>
-  (data = {}) =>
-    post(
+  (data = {}) => {
+    if (firebaseActions.has(name)) {
+      const input = name === "panelSendPushNotification" ? {testOnly:false,...data} : data;
+      return httpsCallable(firebasePush,"panelFirebasePush",{timeout:options.timeout||90000})({action:name,input});
+    }
+    return post(
       name,
       JSON.stringify({ data }),
       "application/json",
       options.timeout,
       name === "syncCustomerPushDevice" && data.remove === true,
     );
+  };
 
 export async function alertUpload(path, blob, type, progress) {
   const name = path === "notifications/media" ? "panelPushUpload" : "panelPopupUpload";
