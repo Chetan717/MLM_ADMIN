@@ -6,7 +6,7 @@ import { ChevronRight, ArrowRightFromSquare } from "@gravity-ui/icons";
 import "./Sidebar.css";
 
 const sections = [
-  { id: "dashboard", label: "Dashboard", link: "/", icon: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" },
+  { id: "dashboard", label: "Dashboard", link: "/?monitor=1", icon: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" },
   { id: "users", label: "User Management", icon: "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM16 4a3.7 3.7 0 0 1 0 7M17 14q5 1 5 6", entries: [
     { id: "leads", label: "User Leads" },
     { id: "delete_requests", link: "/delete-requests", label: "Delete Requests", ownerOnly: true },
@@ -24,7 +24,7 @@ const sections = [
   { id: "communication", label: "Communication", icon: "M5 11a7 7 0 0 1 14 0v2l2 4H3l2-4zM10 21h4M12 2v2", entries: [
     { id: "popups", label: "App Popups" },
     { id: "notifications", label: "App Notifications" },
-    { id: "whatsapp", link: "/notifications/whatsapp", label: "WhatsApp Automation", permissionId:"notifications" },
+    { id: "whatsapp", link: "/notifications/whatsapp", label: "WhatsApp Messaging", ownerOnly: true },
   ] },
   { id: "billing", label: "Finance & Billing", icon: "M2 9h20M6 15h4M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Z", entries: [
     { id: "userdashboard", label: "Subscription Dashboard" },

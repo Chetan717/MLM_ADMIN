@@ -1,4 +1,7 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { Component, useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { useActiveAdminTab } from "../Context/AdminTabContext";
+import { useAdminAuth } from "../Auth/AdminAuthContext";
 import { reportRows } from "../Utils/reportDirectory";
 import { collection, getCountFromServer, query, where } from "firebase/firestore";
 import { db } from "../../Firebase";
@@ -19,6 +22,22 @@ import {
   LineChart,
   Line,
 } from "recharts";
+
+const Monitor = lazy(() => import("./Monitoring/Monitor"));
+
+// Keep the original Admin screen available even if a cached bundle cannot load.
+class MonitoringBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (this.state.failed) return (
+      <div className="p-6" role="alert">
+        Dashboard unavailable. <button type="button" onClick={this.props.close}>← Back to Admin</button>
+      </div>
+    );
+    return this.props.children;
+  }
+}
 
 const COLORS = [
   "#7c3aed",
@@ -148,6 +167,12 @@ function AccessDenied() {
 }
 
 export default function Home() {
+  const active = useActiveAdminTab();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const {session} = useAdminAuth();
+  const busy = useRef(false);
+  const monitoring = active && new URLSearchParams(location.search).get("monitor") === "1";
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -169,7 +194,8 @@ export default function Home() {
   }, []);
 
   const fetchAll = useCallback(async (force = false) => {
-    if (!hasTabAccess) return;
+    if (!hasTabAccess || busy.current) return;
+    busy.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -250,6 +276,7 @@ export default function Home() {
       );
 
       setData({
+        sampledAt: Date.now(),
         totalUsers,
         totalMteam,
         activeMteam,
@@ -268,6 +295,7 @@ export default function Home() {
       console.error("[Dashboard] Fetch error:", e);
       setError(e.message);
     } finally {
+      busy.current = false;
       setLoading(false);
     }
   }, [hasTabAccess, isMasterAdmin]);
@@ -277,6 +305,14 @@ export default function Home() {
   // ── Access denied ──────────────────────────────────────────────────────────
   if (!hasTabAccess) return <AccessDenied />;
 
+  if (monitoring) return (
+    <MonitoringBoundary close={()=>navigate("/", {replace:true})}>
+    <Suspense fallback={<div className="p-6"><button onClick={()=>navigate("/", {replace:true})}>← Admin</button> · Loading dashboard…</div>}>
+      <Monitor session={session} totals={data} busy={loading} error={error}
+        close={()=>navigate("/", {replace:true})}/>
+    </Suspense>
+    </MonitoringBoundary>
+  );
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto">
       {/* Welcome banner */}
@@ -289,6 +325,8 @@ export default function Home() {
             </h2>
             <p className="text-violet-200 text-sm">Here's a live overview of your MLMLIVE platform.</p>
           </div>
+          <button type="button" onClick={()=>navigate("/?monitor=1")}
+            className="rounded-xl bg-white px-4 py-2 text-sm font-bold text-indigo-700">Open monitoring →</button>
           <button
             onClick={fetchAll}
             disabled={loading}
