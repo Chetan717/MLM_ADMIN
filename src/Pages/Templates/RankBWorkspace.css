@@ -1,0 +1,18 @@
+/* The upload panel also works in the older full-width template form. */
+.rb-workspace { container: rankEditor / inline-size }
+.rb-media { padding:12px; border-radius:14px; border:1px solid var(--line,#dce0ec); min-width:0 }
+.rb-media h3 { display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:700 }
+.rb-media small { color:var(--accent,#7446dc); font-size:11px }
+.rb-media[data-visible=false] { display:none }
+.rb-shared,.rb-uploads { display:grid; align-items:start; gap:14px; grid-template-columns:minmax(0,1fr) }
+.rb-shared>div,.rb-media>div,.rb-workspace input { min-width:0 }
+.rb-workspace fieldset { min-width:0 }
+.rb-workspace fieldset button { flex:1; justify-content:center; padding-inline:5px }
+@container rankEditor (min-width: 504px) {
+  .rb-shared, .rb-uploads { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .rb-media[data-visible=false] { display:block }
+  .rb-workspace [aria-label="Graphic size"] { display:none }
+}
+@container formArea (min-width: 920px) {
+  .gl-columns:has(.rb-workspace) { grid-template-columns:minmax(290px, 0.8fr) minmax(592px,1.45fr) }
+}

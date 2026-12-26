@@ -1,9 +1,12 @@
+import { publicImage } from "./Forms/graphicReadiness";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
-import { useState, useCallback, useLayoutEffect, useRef } from "react";
+import "./GraphicsWorkspace.css";
+import "./RankBWorkspace.css";
+import { useState, useCallback, useRef, useImperativeHandle, useLayoutEffect } from "react";
 import {
   TrashBin,
   ChevronDown,
-  ChevronUp,
+  ChevronLeft, ChevronRight,
   CirclePlus,
 } from "@gravity-ui/icons";
 import ImageUploadInput from "../../Utils/Imageuploadinput";
@@ -60,7 +63,7 @@ function PreviewTile({ src, label }) {
   if (!src?.trim()) return null;
   return (
     <div className="flex flex-col items-center gap-1">
-      <div className="relative w-16 h-16 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 overflow-hidden flex items-center justify-center">
+      <div data-design-preview="" className="relative w-16 h-16 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 overflow-hidden flex items-center justify-center">
         <img
           key={src}
           src={src}
@@ -92,15 +95,17 @@ export function GraphicsLinkRow({
   idx,
   onChange,
   onRemove,
+  trackUpload,
+  busy,
   selType,
   hasIssue,
   storageBasePath = "templates",
   uploadProvider = "firebase",
 }) {
+
   const isRankB = selType === "Rank_Promotion_B";
   const [format, setFormat] = useState("square");
   const showReel = isRankB && format === "reel";
-  const [open, setOpen] = useState(idx === 0);
   const { requestDelete, DeleteAuthModal, BlockedToast } = useAdminDeleteGuard();
 
   const update = useCallback(
@@ -131,8 +136,8 @@ export function GraphicsLinkRow({
     <div className={`rounded-xl overflow-hidden ${hasIssue ? "border-2 border-red-400 dark:border-red-500" : "border border-gray-200 dark:border-gray-700"}`}>
       {/* Header */}
       <div
-        className={`flex items-center gap-3 px-4 py-3 cursor-pointer select-none ${hasIssue ? "bg-red-50 dark:bg-red-500/10" : "bg-gray-50 dark:bg-gray-800/60"}`}
-        onClick={() => setOpen((p) => !p)}
+        className={`flex items-center gap-3 px-4 py-3 select-none ${hasIssue ? "bg-red-50 dark:bg-red-500/10" : "bg-gray-50 dark:bg-gray-800/60"}`}
+
       >
         <span className={`min-w-[22px] h-6 rounded-md text-[10px] font-bold flex items-center justify-center flex-shrink-0 ${hasIssue ? "bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400" : "bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400"}`}>
           {idx + 1}
@@ -164,21 +169,13 @@ export function GraphicsLinkRow({
           </span>
         )}
 
-        <span className="text-gray-400 flex-shrink-0">
-          {open ? (
-            <ChevronUp className="w-4 h-4" />
-          ) : (
-            <ChevronDown className="w-4 h-4" />
-          )}
-        </span>
       </div>
 
       {/* Body */}
-      {open && (
         <div className="p-4">
           <div className="flex gap-4">
             {/* ── Left: form fields ── */}
-            <div className="flex-1 space-y-4 min-w-0">
+            <div className={isRankB ? "rb-workspace min-w-0 flex-1 space-y-4" : "flex-1 space-y-4 min-w-0"}>
               {/* Auto-generated ID — read-only display */}
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700">
                 <span className="text-xs text-gray-400 dark:text-gray-500">
@@ -210,44 +207,14 @@ export function GraphicsLinkRow({
                   ))}
                 </div>
               )}
-              {isRankB && (
-                <div hidden={!showReel} className="space-y-4" data-rankb-panel="reel">
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Use 1080 × 1920 artwork with the footer built in. Choose the same achiever side as Square. Rank, badge and trip details are shared.
-                  </p>
-                  <div className="flex flex-col gap-1.5">
-                    <FieldLabel>Reel Showcase Image</FieldLabel>
-                    <ImageUploadInput value={item.reelShowcaseUrl || ""}
-                      onChange={(v) => update("reelShowcaseUrl", v)}
-                      storagePath={`${storageBasePath}/suggestion`} provider={uploadProvider}
-                      placeholder="Upload a 9:16 preview or paste its URL" />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <FieldLabel>Reel Background Image</FieldLabel>
-                    <ImageUploadInput value={item.reelBackgroundUrl || ""}
-                      onChange={(v) => update("reelBackgroundUrl", v)}
-                      storagePath={`${storageBasePath}/graphics`} provider={uploadProvider}
-                      placeholder="Upload a 9:16 background or paste its URL" />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <FieldLabel>Reel Background Video</FieldLabel>
-                    <VideoUploadInput value={item.reelBackgroundVideoUrl || ""}
-                      onChange={(v) => update("reelBackgroundVideoUrl", v)}
-                      storagePath={`${storageBasePath}/graphics-videos`} provider={uploadProvider}
-                      placeholder="Upload a 9:16 video or paste its URL (max 18s)" />
-                  </div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {item.reelBackgroundUrl?.trim() || item.reelBackgroundVideoUrl?.trim()
-                      ? "The editor shows profile details first. Swipe for the company name."
-                      : "Add a background image or video to enable Reel in the editor."}
-                  </p>
-                </div>
-              )}
-              <div className={showReel ? "hidden" : "space-y-4"} hidden={showReel}>
+              <div className={isRankB ? "rb-uploads" : undefined}>
+              <div className={isRankB ? "rb-media space-y-4" : "space-y-4"}
+                data-rankb-panel={isRankB ? "square" : undefined} data-visible={!showReel}>
+                {isRankB && <h3>Square <small>1080 × 1080</small></h3>}
               {/* Suggestion Image — always shown */}
               <div className="flex flex-col gap-1.5">
                 <FieldLabel>Suggestion Image URL</FieldLabel>
-                <ImageUploadInput
+                <ImageUploadInput onUploadStateChange={trackUpload}
                   value={item.suggestionImage || ""}
                   onChange={(v) => update("suggestionImage", v)}
                   storagePath={`${storageBasePath}/suggestion`}
@@ -259,7 +226,7 @@ export function GraphicsLinkRow({
               {/* Background Image (url) — always shown */}
               <div className="flex flex-col gap-1.5">
                 <FieldLabel required>Background Image URL</FieldLabel>
-                <ImageUploadInput
+                <ImageUploadInput onUploadStateChange={trackUpload}
                   value={item.url || ""}
                   onChange={(v) => update("url", v)}
                   storagePath={`${storageBasePath}/graphics`}
@@ -283,27 +250,10 @@ export function GraphicsLinkRow({
                 )}
               </div>
 
-              {isRankB && (
-                <fieldset className="space-y-2">
-                  <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">Footer text color</legend>
-                  <div className="flex gap-2">
-                    {["black", "white"].map((color) => (
-                      <button key={color} type="button" onClick={() => update("rankBFooterColor", color)}
-                        aria-pressed={(item.rankBFooterColor || "black") === color}
-                        className="flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm capitalize text-gray-700 dark:text-gray-200 aria-pressed:border-violet-500 aria-pressed:ring-1 aria-pressed:ring-violet-500">
-                        <span aria-hidden="true" style={{backgroundColor:color}} className="h-4 w-4 rounded-full border border-gray-300" />
-                        {color}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Applies to profile and company text on the uploaded footer.</p>
-                </fieldset>
-              )}
-
               {/* Background Video URL — always shown, max 18s */}
               <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-sky-50/50 dark:bg-sky-500/5 border border-sky-100 dark:border-sky-500/20">
                 <FieldLabel>Background Video URL</FieldLabel>
-                <VideoUploadInput
+                <VideoUploadInput onUploadStateChange={trackUpload}
                   value={item.backgroundVideoUrl || ""}
                   onChange={(v) => update("backgroundVideoUrl", v)}
                   storagePath={`${storageBasePath}/graphics-videos`}
@@ -311,12 +261,98 @@ export function GraphicsLinkRow({
                   placeholder="Paste video URL or click ↑ to upload (max 18s)"
                 />
               </div>
-
+              {isRankB && (
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">Footer text color</legend>
+                  <div className="flex gap-2">
+                    {["black", "white"].map((color) => (
+                      <button key={color} type="button"
+                        // Committing a URL inserts a preview above these buttons.
+                        // Defer that blur until click so the target cannot move mid-tap.
+                        onMouseDown={(e) => {
+                          if (e.button === 0 && document.activeElement?.type === "url") e.preventDefault();
+                        }}
+                        onClick={(e) => {
+                          e.currentTarget.focus({ preventScroll: true });
+                          update("rankBFooterColor", color);
+                        }}
+                        aria-pressed={(item.rankBFooterColor || "black") === color}
+                        className="flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm capitalize text-gray-700 dark:text-gray-200 aria-pressed:border-violet-500 aria-pressed:ring-1 aria-pressed:ring-violet-500">
+                        <span aria-hidden="true" style={{backgroundColor:color}} className="h-4 w-4 rounded-full border border-gray-300" />
+                        {color}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Company name on the square footer.</p>
+                </fieldset>
+              )}
+              {isRankB && <>
+                  <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
+                    <FieldLabel>Profile Mute Footer Image</FieldLabel>
+                    {isRankB && <p className="text-xs text-gray-600 dark:text-gray-300">
+                      Upload a 1080 × 120 strip. Match the “Best Wishes From” side to Image Placement.
+                      Original shows the profile. Swipe to this strip for the company name only.
+                    </p>}
+                    <ImageUploadInput onUploadStateChange={trackUpload}
+                      value={item.mute_footer || ""}
+                      onChange={(v) => update("mute_footer", v)}
+                      storagePath={`${storageBasePath}/profile-mute-footer`}
+                      provider={uploadProvider}
+                      placeholder="Paste URL or click ↑ to upload profile mute footer image"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
+                    <FieldLabel>Profile Mute This Week Income Image</FieldLabel>
+                    <ImageUploadInput onUploadStateChange={trackUpload}
+                      value={item.mute_income || ""}
+                      onChange={(v) => update("mute_income", v)}
+                      storagePath={`${storageBasePath}/profile-mute-income`}
+                      provider={uploadProvider}
+                      placeholder="Paste URL or click ↑ to upload profile mute this week income image"
+                    />
+                  </div>
+              </>}
+              </div>
+              {isRankB && (
+                <div data-visible={showReel} className="rb-media space-y-4" data-rankb-panel="reel">
+                  <h3>Reel <small>1080 × 1920</small></h3>
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel>Reel Showcase Image</FieldLabel>
+                    <ImageUploadInput onUploadStateChange={trackUpload} value={item.reelShowcaseUrl || ""}
+                      onChange={(v) => update("reelShowcaseUrl", v)}
+                      storagePath={`${storageBasePath}/suggestion`} provider={uploadProvider}
+                      placeholder="Upload a 9:16 preview or paste its URL" />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel>Reel Background Image</FieldLabel>
+                    <ImageUploadInput onUploadStateChange={trackUpload} value={item.reelBackgroundUrl || ""}
+                      onChange={(v) => update("reelBackgroundUrl", v)}
+                      storagePath={`${storageBasePath}/graphics`} provider={uploadProvider}
+                      placeholder="Upload a 9:16 background or paste its URL" />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel>Reel Background Video</FieldLabel>
+                    <VideoUploadInput onUploadStateChange={trackUpload} value={item.reelBackgroundVideoUrl || ""}
+                      onChange={(v) => update("reelBackgroundVideoUrl", v)}
+                      storagePath={`${storageBasePath}/graphics-videos`} provider={uploadProvider}
+                      placeholder="Upload a 9:16 video or paste its URL (max 18s)" />
+                  </div>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Include the footer in the background. Use the same achiever side as Square.{" "}
+                    {item.reelBackgroundUrl?.trim() || item.reelBackgroundVideoUrl?.trim()
+                      ? "The editor shows profile details first. Swipe for the company name."
+                      : "Add a background image or video to enable Reel in the editor."}
+                  </p>
+                </div>
+              )}
+              </div>
+              {isRankB && <h3 className="text-sm font-semibold">Shared by Square and Reel</h3>}
+              <div className={isRankB ? "rb-shared" : "space-y-4"}>
               {/* nameImageUrl — ONLY Achievements / Achievements_B */}
               {canShowNameImage && (
                 <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-violet-50/50 dark:bg-violet-500/5 border border-violet-100 dark:border-violet-500/20">
                   <FieldLabel>{nameImageLabel}</FieldLabel>
-                  <ImageUploadInput
+                  <ImageUploadInput onUploadStateChange={trackUpload}
                     value={item.nameImageUrl || ""}
                     onChange={(v) => update("nameImageUrl", v)}
                     storagePath={`${storageBasePath}/name-images`}
@@ -330,7 +366,7 @@ export function GraphicsLinkRow({
               {canShowRankNameImage && (
                 <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-amber-50/50 dark:bg-amber-500/5 border border-amber-100 dark:border-amber-500/20">
                   <FieldLabel>Upload Rank Name Image</FieldLabel>
-                  <ImageUploadInput
+                  <ImageUploadInput onUploadStateChange={trackUpload}
                     value={item.rankNameImageUrl || ""}
                     onChange={(v) => update("rankNameImageUrl", v)}
                     storagePath={`${storageBasePath}/rank-name-images`}
@@ -340,11 +376,22 @@ export function GraphicsLinkRow({
                 </div>
               )}
 
+              {selType === "Bonanza_Premium" && [
+                ["footerPhoneLeft", "Footer · phone icon left"],
+                ["footerPhoneRight", "Footer · phone icon right"],
+              ].map(([field, label]) => (
+                <div key={field} className="flex flex-col gap-1.5">
+                  <FieldLabel>{label}</FieldLabel>
+                  <ImageUploadInput onUploadStateChange={trackUpload} value={item[field] || ""} onChange={value => update(field, value)}
+                    storagePath={`${storageBasePath}/footers`} provider={uploadProvider}
+                    placeholder="Paste URL or click ↑ to upload" />
+                </div>
+              ))}
               {/* bannerId — hidden for Festival, Today_Trending, ThankYou_Banner_B, Meeting */}
               {canShowBannerId && (
                 <div className="flex flex-col gap-1.5">
                   <FieldLabel>{bannerLabel}</FieldLabel>
-                  <ImageUploadInput
+                  <ImageUploadInput onUploadStateChange={trackUpload}
                     value={String(item.bannerId || "")}
                     onChange={(v) => update("bannerId", v)}
                     storagePath={`${storageBasePath}/badges`}
@@ -380,7 +427,7 @@ export function GraphicsLinkRow({
               {canShowMeetingBadgeImage && (
                 <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-violet-50/50 dark:bg-violet-500/5 border border-violet-100 dark:border-violet-500/20">
                   <FieldLabel>Meeting Badge Image</FieldLabel>
-                  <ImageUploadInput
+                  <ImageUploadInput onUploadStateChange={trackUpload}
                     value={item.meeting_badge_image || ""}
                     onChange={(v) => update("meeting_badge_image", v)}
                     storagePath={`${storageBasePath}/meeting-badge-image`}
@@ -393,13 +440,10 @@ export function GraphicsLinkRow({
               {/* Profile mute images — ONLY Rank Promotion / B / C */}
               {canShowProfileMuteImages && (
                 <>
+                  {!isRankB && <>
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
                     <FieldLabel>Profile Mute Footer Image</FieldLabel>
-                    {isRankB && <p className="text-xs text-gray-600 dark:text-gray-300">
-                      Upload a 1080 × 120 strip. Match the “Best Wishes From” side to Image Placement.
-                      Swipe order is profile on strip, original footer, then company on strip.
-                    </p>}
-                    <ImageUploadInput
+                    <ImageUploadInput onUploadStateChange={trackUpload}
                       value={item.mute_footer || ""}
                       onChange={(v) => update("mute_footer", v)}
                       storagePath={`${storageBasePath}/profile-mute-footer`}
@@ -410,7 +454,7 @@ export function GraphicsLinkRow({
 
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
                     <FieldLabel>Profile Mute This Week Income Image</FieldLabel>
-                    <ImageUploadInput
+                    <ImageUploadInput onUploadStateChange={trackUpload}
                       value={item.mute_income || ""}
                       onChange={(v) => update("mute_income", v)}
                       storagePath={`${storageBasePath}/profile-mute-income`}
@@ -418,21 +462,21 @@ export function GraphicsLinkRow({
                       placeholder="Paste URL or click ↑ to upload profile mute this week income image"
                     />
                   </div>
-
+                  </>}
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
-                    <FieldLabel>Trip batch Image</FieldLabel>
-                    <ImageUploadInput
+                    <FieldLabel>Trip Badge Image (optional)</FieldLabel>
+                    <ImageUploadInput onUploadStateChange={trackUpload}
                       value={item.trip_batch_image || ""}
                       onChange={(v) => update("trip_batch_image", v)}
                       storagePath={`${storageBasePath}/trip-batch-image`}
                       provider={uploadProvider}
-                      placeholder="Paste URL or click ↑ to upload trip batch image"
+                      placeholder="Upload a trip badge or paste a URL"
                     />
                   </div>
 
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
-                    <FieldLabel>Trip Detail Image</FieldLabel>
-                    <ImageUploadInput
+                    <FieldLabel>Trip Detail Image (with badge)</FieldLabel>
+                    <ImageUploadInput onUploadStateChange={trackUpload}
                       value={item.trip_detail_image || ""}
                       onChange={(v) => update("trip_detail_image", v)}
                       storagePath={`${storageBasePath}/trip-detail-image`}
@@ -443,7 +487,6 @@ export function GraphicsLinkRow({
                 </>
               )}
 
-              </div>
               {/* Date */}
               <div className="flex flex-col gap-1.5">
                 <FieldLabel>Date</FieldLabel>
@@ -522,14 +565,11 @@ export function GraphicsLinkRow({
                   <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 </div>
               </div>
+              </div>
 
-              {/* ── Password-gated delete (pass === '5688') ── */}
-              {/* {total > 1 && (
-                <div className="pt-2 border-t border-gray-100 dark:border-gray-800 space-y-2">
-                  {pass === "5688" ? ( */}
               <button
                 type="button"
-                onClick={() => requestDelete(() => onRemove(item._key))}
+                disabled={busy} onClick={() => requestDelete(() => onRemove(item._key))}
                 className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-500 hover:bg-red-600 text-white text-sm font-semibold transition-colors"
               >
                 <TrashBin className="w-4 h-4" />
@@ -537,111 +577,114 @@ export function GraphicsLinkRow({
               </button>
               {DeleteAuthModal}
               {BlockedToast}
-              {/* ) : (
-                    <div className="flex flex-col gap-1.5">
-                      <FieldLabel>Enter Password to Delete</FieldLabel>
-                      <input
-                        type="password"
-                        value={pass}
-                        onChange={(e) => setPass(e.target.value)}
-                        placeholder="Enter password…"
-                        className={inputCls}
-                      />
-                      {pass.length > 0 && pass !== "5688" && (
-                        <p className="text-[11px] text-red-400">Incorrect password</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )} */}
             </div>
-
-            {/* ── Right: image previews (mirrors right panel from old code) ── */}
-            {/* <div className="flex-shrink-0 w-24 hidden sm:flex flex-col gap-3 pt-1">
-              <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Previews</p>
-              <PreviewTile src={item.suggestionImage} label="Suggestion" />
-              <PreviewTile src={item.url}             label="Background" />
-              {canShowNameImage && <PreviewTile src={item.nameImageUrl}  label="Badge/Graphic" />}
-              {canShowBannerId  && <PreviewTile src={String(item.bannerId || "")} label={bannerPreviewLabel} />}
-            </div> */}
           </div>
         </div>
-      )}
     </div>
   );
 }
 
-// ── GraphicsLinksField wrapper ────────────────────────────────────────────────
 export function GraphicsLinksField({
-  items,
-  onChange,
-  selType,
-  issueKeySet,
-  onItemRemove,
-  storageBasePath = "templates",
-  uploadProvider = "firebase",
+  items, onChange, selType, issueKeySet, onItemRemove, trackUpload, busy, editorRef, showcase, issue: warning,
+  storageBasePath = "templates", uploadProvider = "firebase",
 }) {
-  const currentRows = useRef(items);
-  useLayoutEffect(() => { currentRows.current = items; }, [items]);
-  const handleFieldChange = useCallback((key, field, val) => {
-    const rows = currentRows.current;
-    if (!rows.some((row) => row._key === key)) return;
-    const next = rows.map((row) => row._key === key ? { ...row, [field]: val } : row);
-    currentRows.current = next;
+  const root = useRef(null);
+  const [key, choose] = useState(null);
+  const index = Math.max(0, items.findIndex(row => row._key === key));
+  const active = items[index];
+  const first = Math.floor(index / 5) * 5;
+  const issue = (item, idx) => issueKeySet?.has(getGraphicsStableKey(item, idx));
+  const show = () => root.current?.scrollIntoView({block: "start"});
+  const valid = () => {
+    const bad = root.current?.querySelector("input:invalid");
+    if (!bad) return true;
+    bad.reportValidity();
+    return false;
+  };
+  const select = i => {
+    if (!valid()) return;
+    if (items[i]) choose(items[i]._key);
+    requestAnimationFrame(show);
+  };
+  // TemplateTools.change applies a recipe to the latest form state. Earlier
+  // forms bind setField("GraphicsLink") directly and accept a concrete array.
+  const usesEditor = editorRef != null || typeof trackUpload === "function";
+  const legacyRows = useRef(items);
+  useLayoutEffect(() => { legacyRows.current = items; }, [items]);
+  const changeRows = useCallback((recipe) => {
+    if (usesEditor) {
+      onChange(recipe);
+      return;
+    }
+    const next = recipe(legacyRows.current);
+    legacyRows.current = next;
     onChange(next);
-  }, [onChange]);
+  }, [onChange, usesEditor]);
 
-  const handleAdd = useCallback(() => {
-    onChange([
-      ...items,
-      {
-        ...emptyGraphicsLink(),
-        // Default position: Achievements → right (from old handleAdd)
-        position: selType === "Achievements" ? "right" : "left",
-      },
-    ]);
-  }, [items, onChange, selType]);
-
-  const handleRemove = useCallback((key) => {
-    const removedIndex = items.findIndex((item) => item._key === key);
-    if (removedIndex < 0) return;
-
+  const handleFieldChange = useCallback((id, field, val) => {
+    changeRows(rows => rows.map(row => row._key === id ? {...row, [field]:val} : row));
+  }, [changeRows]);
+  const handleAdd = () => {
+    if (busy || !valid()) return;
+    const next = {...emptyGraphicsLink(), position: selType === "Achievements" ? "right" : "left"};
+    changeRows(rows => [...rows, next]);
+    choose(next._key);
+    requestAnimationFrame(() => {
+      show();
+      root.current?.querySelector('input[type=url]:not([hidden] *)')?.focus({preventScroll:true});
+    });
+  };
+  useImperativeHandle(editorRef, () => ({ add:handleAdd, show, select }));
+  const handleRemove = id => {
+    const removedIndex = items.findIndex(item => item._key === id);
+    if (removedIndex < 0 || busy) return;
     onItemRemove?.(items[removedIndex], removedIndex);
-    onChange(items.filter((item) => item._key !== key));
-  }, [items, onChange, onItemRemove]);
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-          Graphics Links{" "}
-          <span className="text-xs text-gray-400 ml-1">({items.length})</span>
-        </label>
-        <button
-          type="button"
-          onClick={handleAdd}
-          className="flex items-center gap-1 text-xs text-violet-600 dark:text-violet-400 font-medium hover:underline"
-        >
-          <CirclePlus className="w-3.5 h-3.5" />
-          Add Graphics Link
-        </button>
-      </div>
-
-      <div className="space-y-2">
-        {items.map((item, idx) => (
-          <GraphicsLinkRow
-            key={item._key}
-            item={item}
-            idx={idx}
-            onChange={handleFieldChange}
-            onRemove={handleRemove}
-            selType={selType}
-            hasIssue={issueKeySet?.has(getGraphicsStableKey(item, idx))}
-            storageBasePath={storageBasePath}
-            uploadProvider={uploadProvider}
-          />
-        ))}
-      </div>
+    choose(items[removedIndex+1]?._key || items[removedIndex-1]?._key || null);
+    changeRows(rows => rows.filter(row => row._key !== id));
+    requestAnimationFrame(show);
+  };
+  return <div ref={root} className="gl-root">
+    <div className="gl-heading">
+      <h2>Graphics Links <span>{items.length}</span></h2>
+      <button type="button" className="gl-add" disabled={busy} onClick={handleAdd}>
+        <CirclePlus width={16} /> Add Graphics Link
+      </button>
     </div>
-  );
+    {warning && selType && <div className="gl-warning">
+      <strong>Before notifying customers</strong>
+      <p>{warning}</p>
+      {active && String(active.active).toLowerCase() !== "false" && !active.url && !active.backgroundVideoUrl &&
+        publicImage(showcase) && <button type="button" disabled={busy}
+          onClick={() => {
+            if (window.confirm("Use the showcase as the actual design background? Only choose this if it is a clean, ready-to-use background."))
+              handleFieldChange(active._key, "url", showcase.trim());
+          }}>Use showcase as background</button>}
+    </div>}
+    {active ? <>
+      <div className="gl-strip" role="group" aria-label="Choose a graphic">
+        <button type="button" disabled={busy || !first} aria-label="Previous five graphics" onClick={()=>select(first-5)}><ChevronLeft /></button>
+        <div>
+          {items.slice(first,first+5).map((row,offset) => {
+            const i = first + offset, flagged = issue(row,i);
+            const src = row.suggestionImage || row.url;
+            return <button type="button" key={row._key} disabled={busy} onClick={()=>select(i)}
+              aria-pressed={i===index} aria-label={'Graphic '+(i+1)+(flagged?' · quality issue':'')}
+              onContextMenu={e=>e.preventDefault()} className={flagged?'flagged':''}>
+              {src && <img loading="lazy" draggable={false} src={src} alt="" />}
+              <span>{i+1}</span>
+            </button>;
+          })}
+        </div>
+        <button type="button" disabled={busy || first+5>=items.length} aria-label="Next five graphics" onClick={()=>select(first+5)}><ChevronRight /></button>
+      </div>
+      <div className="gl-heading gl-status">
+        <button type="button" disabled={busy || !index} onClick={()=>select(index-1)}>‹ Previous</button>
+        <span aria-live="polite">Editing {index+1} of {items.length}</span>
+        <button type="button" disabled={busy || index+1===items.length} onClick={()=>select(index+1)}>Next ›</button>
+      </div>
+      <GraphicsLinkRow key={active._key} item={active} idx={index} selType={selType}
+        hasIssue={issue(active,index)} onChange={handleFieldChange} onRemove={handleRemove}
+        storageBasePath={storageBasePath} uploadProvider={uploadProvider} trackUpload={trackUpload} busy={busy} />
+    </> : <p className="py-4 text-sm text-gray-500">Add your first graphic to start uploading.</p>}
+  </div>;
 }
