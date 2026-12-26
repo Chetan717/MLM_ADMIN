@@ -1,8 +1,5 @@
-// MLMLIVE monitoring v2
-import { useEffect as monEffect } from 'react';
-import { useAdminAuth as useMonAdmin } from '../../Auth/AdminAuthContext';
-import { mirror as monMirror } from '../CloudMonitor/client.mjs';
-import { BrowseRecords } from "../../components/DocumentPages";
+import LeadDownloads from "./LeadDownloads";
+import { inactive, cutoff } from "./leadDownloads.mjs";
 import QuickLead from "./QuickLead";
 import { reportRows } from "../../Utils/reportDirectory";
 import { reportWindow } from "../../Utils/scaleReads.mjs";
@@ -542,9 +539,6 @@ export default function Leads() {
 
     return { leads: list, planOnlyCount };
   }, [users, profiles, subs, leadMgmt, includePlanOnly]);
-  const {session:monSession}=useMonAdmin();
-  monEffect(()=>{if(monSession?.actorType==="owner" && fetched && !loading && !error)
-    void monMirror("leads",leads);},[monSession,leads,fetched,loading,error]);
 
   // ── Unique companies for filter ──────────────────────────
   const companyOptions = useMemo(() => {
@@ -685,7 +679,10 @@ export default function Leads() {
     if (filterCoupon === "none") rows = rows.filter(l => !l.couponCodes?.length);
     else if (filterCoupon !== "all") rows = rows.filter(l => l.couponCodes?.includes(filterCoupon));
 
-    if (filterDownload === "downloaded") rows = rows.filter(isLastDownloadInRange);
+    if (filterDownload === "inactive7") {
+      const boundary = cutoff(Date.now());
+      rows = rows.filter(l => l._userId && inactive(l.lastDownloadAt, boundary));
+    } else if (filterDownload === "downloaded") rows = rows.filter(isLastDownloadInRange);
     else if (filterDownload === "notDownloaded") rows = rows.filter(l => !isLastDownloadInRange(l));
     else if (filterDownload === "never") rows = rows.filter(l => !toDownloadDate(l.lastDownloadAt));
 
@@ -860,7 +857,7 @@ export default function Leads() {
     <div className="flex flex-col items-center justify-center py-6 gap-4 px-4 max-w-5xl mx-auto text-center">
       <h2 className="text-xl font-bold text-gray-800">User Leads</h2>
       <QuickLead />
-      <BrowseRecords mode="leads" heading="Registered users" />
+      <LeadDownloads />
       <p className="text-sm text-gray-500 max-w-lg">Open the full list for filters, exports and bulk actions.</p>
       <button onClick={() => fetchAll(false)} className="rounded-xl bg-violet-600 px-6 py-3 text-white font-semibold hover:bg-violet-700">Load full leads report</button>
     </div>
@@ -1199,11 +1196,12 @@ export default function Leads() {
           {/* Last Download activity filter */}
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Last Download</label>
-            <SearchableSelect value={filterDownload} onChange={e => { setFilterDownload(e.target.value); setPage(1); }}
+            <SearchableSelect value={filterDownload} onChange={e => { setFilterDownload(e.target.value); if(e.target.value==="inactive7"){setFilterDownloadFrom("");setFilterDownloadTo("");setSelectedUserIds(new Set());} setPage(1); }}
               className="text-sm border border-gray-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-400">
               <option value="all">All Users</option>
               <option value="downloaded">Downloaded in Range</option>
               <option value="notDownloaded">Not Downloaded in Range</option>
+              <option value="inactive7">No downloads in last 7 days</option>
               <option value="never">Never Downloaded</option>
             </SearchableSelect>
           </div>

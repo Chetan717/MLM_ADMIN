@@ -2,6 +2,9 @@ name = "mlmlive-task-management"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 [vars]
+MONITOR_ENABLED = "1"
+MONITOR_DAILY_LIMIT = "1000"
+MONITOR_APP_ORIGINS = "https://app.mlmlive.in"
 FIREBASE_PROJECT_ID = "mlmbooster-a4887"
 WEB_ORIGINS = "https://mlm-admin-smoky.vercel.app,https://mlmarkrting.vercel.app"
 [[d1_databases]]

@@ -1,3 +1,5 @@
+// MLMLIVE monitoring v2
+import { monitor as monV2 } from './monitoring.mjs';
 import { hasDevice, internalDevice, pulse } from "./devices.js";
 const roles={master_admin:'Master Admin',admin:'Admin',developer:'Developer',template_uploader:'Template Uploader',designer:'Designer'};
 const roleKey=v=>({masteradmin:'master_admin',admin:'admin',developer:'developer',devloper:'developer',templateuploader:'template_uploader',designer:'designer'})[String(v||'').toLowerCase().replace(/[^a-z]/g,'')]||'';
@@ -6,7 +8,7 @@ const json=(v,status=200)=>Response.json(v,{status});
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
 const decode=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
 let keys,keysUntil=0;
-async function actor(req,env){
+async function actor(req,env,monitorOnly=false){
  const token=req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1]; if(!token)fail(401,'Sign in required');
  let h,c,p; try{p=token.split('.');if(p.length!==3)throw Error();h=JSON.parse(new TextDecoder().decode(decode(p[0])));c=JSON.parse(new TextDecoder().decode(decode(p[1])))}catch{fail(401,'Invalid token')}
  if(h.alg!=='RS256'||!h.kid)fail(401,'Invalid token');
@@ -17,6 +19,7 @@ async function actor(req,env){
  const now=Date.now()/1000;if(c.aud!==env.FIREBASE_PROJECT_ID||c.iss!==`https://securetoken.google.com/${env.FIREBASE_PROJECT_ID}`||!c.sub||!(c.exp>now)||!(c.iat<=now+60)||!(c.auth_time<=now+60)||(c.sessionExpiresAt&&c.sessionExpiresAt<Date.now()))fail(401,'Expired or invalid session');
  if(new URL(req.url).pathname==='/devices/pulse')return {presence:c};
  if(c.panel==='admin'&&!await hasDevice(env.DB,c))fail(403,'Approved device required');
+ if(monitorOnly===true)return c;
  const role=roleKey(c.role),tabs=Array.isArray(c.tabs)?c.tabs:[];
  if(c.panel==='admin'&&c.adminId&&role&&(role==='master_admin'||tabs.includes('taskmanagement')))return {panel:'admin',role,uid:c.sub,id:'admin:'+c.adminId,name:c.name||'Admin',team:''};
  if(c.panel==='marketing'&&c.mteamId&&(c.actorType==='owner'||tabs.includes('taskmanagement')))return {panel:'marketing',uid:c.sub,id:'marketing:'+c.mteamId+':'+(c.subUserId||'owner'),name:c.name||'Marketing',team:c.mteamId,mobile:c.mobile||''};
@@ -52,7 +55,9 @@ async function route(req,env,a){const u=new URL(req.url),p=u.pathname.split('/')
  }
  fail(404,'Not found');
 }
-export default {async fetch(req,env){const origin=req.headers.get('Origin');const permitted=(env.WEB_ORIGINS||'').split(',').map(s=>s.trim());const headers={'Vary':'Origin','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-File-Name,X-Entry-Id','Cache-Control':'no-store'};if(origin&&permitted.includes(origin))headers['Access-Control-Allow-Origin']=origin;else if(origin)return json({error:'Origin denied'},403);let res;try{
+export default {async fetch(req,env){
+ if(new URL(req.url).pathname.startsWith('/monitor/v2/'))return monV2(req,env,(r,e)=>actor(r,e,true));
+ const origin=req.headers.get('Origin');const permitted=(env.WEB_ORIGINS||'').split(',').map(s=>s.trim());const headers={'Vary':'Origin','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-File-Name,X-Entry-Id','Cache-Control':'no-store'};if(origin&&permitted.includes(origin))headers['Access-Control-Allow-Origin']=origin;else if(origin)return json({error:'Origin denied'},403);let res;try{
  const path=new URL(req.url).pathname;
  if(path==='/activity')res=json({error:'Disabled'},410);
  else if(path==='/internal/device')res=await internalDevice(req,env);
