@@ -1,6 +1,6 @@
 import SearchableSelect from "../../../components/SearchableSelect.jsx";
 import CompanyMultiSelect from "../../../components/CompanyMultiSelect.jsx";
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import {
   collection, getDocs, addDoc, serverTimestamp, query, where,
@@ -22,7 +22,7 @@ function IconCopy({ className = "w-4 h-4" }) {
     </svg>
   );
 }
-import { selectCls, FieldLabel } from "../GraphicsLinkRow";
+import { selectCls, inputCls, FieldLabel } from "../GraphicsLinkRow";
 
 // ── constants ─────────────────────────────────────────────────────────────────
 const ALL_COMPANIES_TARGET = "__ALL_COMPANIES__";
@@ -32,6 +32,123 @@ const TEMPLATE_TYPE_NAMES = {
   ThankYou_Banner_B: "Thank You Banner B",
 };
 
+
+// Draft names live only for the current single-company copy.
+function SubtypeNameDialog({ selected, groups, targetName, copying, onCopy, onCancel }) {
+  const dialogRef = useRef(null);
+  const submitting = useRef(false);
+  const [rows, setRows] = useState(() => Array.from(selected, original => ({
+    original, name: original, count: groups[original].length, skip: false,
+  })));
+  const [taken, setTaken] = useState(new Set());
+  const [checkFailed, setCheckFailed] = useState(false);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog.showModal();
+    dialog.querySelector("input")?.select();
+    return () => dialog.close();
+  }, []);
+
+  const destinations = new Map();
+  const usedNames = new Set();
+  const problems = new Map();
+  let count = 0;
+  for (const row of rows) {
+    if (row.skip) continue;
+    const name = row.name.trim();
+    if (!name && row.original) problems.set(row.original, "Enter a subtype name.");
+    else if (usedNames.has(name)) problems.set(row.original, "Choose a different name for each subtype.");
+    else if (name && taken.has(name)) problems.set(row.original, "This name already exists in the destination company.");
+    destinations.set(row.original, name);
+    usedNames.add(name);
+    count += row.count;
+  }
+
+  function edit(original, change) {
+    setRows(previous => previous.map(row => row.original === original ? { ...row, ...change } : row));
+    setCheckFailed(false);
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (submitting.current || copying || !count || problems.size) return;
+    submitting.current = true;
+    setCheckFailed(false);
+    try {
+      const result = await onCopy(destinations);
+      if (result?.taken) setTaken(result.taken);
+      else if (result?.checkFailed) setCheckFailed(true);
+      else onCancel();
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  return (
+    <dialog ref={dialogRef} aria-label="Name copied templates"
+      onCancel={event => { event.preventDefault(); if (!submitting.current) onCancel(); }}
+      className="m-auto w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl backdrop:bg-black/45 dark:bg-gray-900 dark:text-white">
+      <form onSubmit={submit} className="flex max-h-[88dvh] flex-col">
+        <header className="shrink-0 px-5 pt-5 pb-3">
+          <h2 className="text-lg font-bold text-gray-900 dark:text-white">Name your {rows.length === 1 ? "copy" : "copies"}</h2>
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-300 break-words">
+            Only the copies in <strong className="text-violet-700 dark:text-violet-300">{targetName}</strong> will use these names.
+          </p>
+        </header>
+        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
+          {rows.map(row => {
+            const name = row.name.trim();
+            const problem = problems.get(row.original);
+            return (
+              <div key={row.original} className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
+                  <span className="min-w-0 break-words">From <strong>{row.original || "(no subtype)"}</strong> · {row.count} template{row.count === 1 ? "" : "s"}</span>
+                  {rows.length > 1 && (row.skip || taken.has(name)) && (
+                    <button type="button" disabled={copying} onClick={() => edit(row.original, { skip: !row.skip })}
+                      className="shrink-0 py-1 font-semibold text-violet-600 dark:text-violet-300 hover:underline">
+                      {row.skip ? "Include" : "Skip"}
+                    </button>
+                  )}
+                </div>
+                {!row.skip && (
+                  <>
+                    <label className="block space-y-1.5">
+                      <span className="block text-sm font-medium text-gray-800 dark:text-gray-200">Subtype Name</span>
+                      <input type="text" autoComplete="off" disabled={copying} value={row.name}
+                        placeholder={row.original ? "Enter subtype name" : "Optional for unnamed templates"}
+                        onChange={event => edit(row.original, { name: event.target.value })}
+                        aria-invalid={Boolean(problem)} className={inputCls} />
+                    </label>
+                    {problem && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{problem}</p>}
+                    {name && taken.has(name) && (
+                      <button type="button" disabled={copying} onClick={() => edit(row.original, { name: name + " Copy" })}
+                        className="text-left text-xs font-semibold text-violet-600 dark:text-violet-300 hover:underline break-all">
+                        Use “{name} Copy”
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <footer className="shrink-0 space-y-3 border-t border-gray-100 p-4 dark:border-gray-800">
+          {checkFailed && <p role="alert" className="text-sm text-red-600 dark:text-red-300">Could not check destination names. No copies were made. Please retry.</p>}
+          {problems.size > 0 && rows.length > 2 && <p className="text-xs text-red-600 dark:text-red-300">Review {problems.size} highlighted field(s) above.</p>}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button type="button" disabled={copying} onClick={onCancel}
+              className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium dark:border-gray-700">Cancel</button>
+            <button type="submit" disabled={copying || !count || problems.size > 0}
+              className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed">
+              {copying ? "Copying…" : `Copy ${count} Template${count === 1 ? "" : "s"}`}
+            </button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
+  );
+}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function CopyRankPromotion() {
@@ -60,9 +177,7 @@ export default function CopyRankPromotion() {
   const [copying,      setCopying]      = useState(false);
   const [copyResult,   setCopyResult]   = useState(null); // { copied, skipped, error }
 
-  // duplicate-subtype confirmation popup
-  const [conflictSubtypes, setConflictSubtypes] = useState([]); // subtype names that already exist in target
-  const [showConflictPopup, setShowConflictPopup] = useState(false);
+  const [showNames, setShowNames] = useState(false);
 
   // ── fetch on mount ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -130,9 +245,9 @@ export default function CopyRankPromotion() {
 
   // group by Subtype → list of templates
   const subtypeMap = useMemo(() => {
-    const map = {}; // subtype → [template, ...]
+    const map = Object.create(null); // subtype → [template, ...]
     demoTemplates.forEach((t) => {
-      const key = t.Subtype?.trim() || "(no subtype)";
+      const key = t.Subtype?.trim() || "";
       (map[key] = map[key] || []).push(t);
     });
     return map;
@@ -180,9 +295,7 @@ export default function CopyRankPromotion() {
   }, [subtypeKeys]);
 
   // ── copy ─────────────────────────────────────────────────────────────────────
-  // performs the actual write, optionally renaming subtypes that clash with
-  // an existing subtype name in the target company (appends " Copy")
-  const runCopy = useCallback(async (subtypesToCopy, subtypesToRename = new Set()) => {
+  const runCopy = useCallback(async (subtypesToCopy, destinations) => {
     if (!sourceCompany || !selectedSelectType || !targetCompany || targetCompany === sourceCompany) return;
     if (isAllCompaniesTarget && selectedTargetCompanies.length === 0) return;
     setCopying(true);
@@ -277,23 +390,25 @@ export default function CopyRankPromotion() {
           where("SelectType", "==", selectedSelectType),
         ),
       );
-      // Mutable set — updated after each successful insert to catch in-batch dupes too
-      const existingKeys = new Set(
-        freshSnap.docs.map((d) => {
-          const data = d.data();
-          return `${(data.Subtype || "").trim()}__${data.serial ?? ""}`;
-        }),
-      );
+      // Check the requested names and serials using the same snapshot, before any write.
+      const existingNames = new Set();
+      const existingKeys = new Set();
+      for (const doc of freshSnap.docs) {
+        const data = doc.data();
+        const name = (data.Subtype || "").trim();
+        existingNames.add(name);
+        existingKeys.add(JSON.stringify([name, String(data.serial ?? "")]));
+      }
+      if ([...destinations.values()].some(name => name && existingNames.has(name))) {
+        setCopying(false);
+        return { taken: existingNames };
+      }
 
       for (const t of toBeCopied) {
         const originalSubtype = (t.Subtype || "").trim();
-        // if this subtype clashed with an existing one and admin confirmed
-        // duplication, rename the destination subtype to "<name> Copy"
-        const finalSubtype = subtypesToRename.has(originalSubtype)
-          ? `${originalSubtype} Copy`
-          : originalSubtype;
+        const finalSubtype = destinations.get(originalSubtype);
 
-        const dupKey = `${finalSubtype}__${t.serial ?? ""}`;
+        const dupKey = JSON.stringify([finalSubtype, String(t.serial ?? "")]);
         if (existingKeys.has(dupKey)) {
           skippedDuplicate++;
           continue;
@@ -319,16 +434,14 @@ export default function CopyRankPromotion() {
       }
     } catch (err) {
       console.error("Pre-copy query failed", err);
-      errors.push("pre-query-failed");
+      setCopying(false);
+      return { checkFailed: true };
     }
 
     setCopyResult({ copied, skipped: skippedDuplicate, errors });
     setCopying(false);
   }, [sourceCompany, targetCompany, subtypeMap, selectedSelectType, isAllCompaniesTarget, selectedTargetCompanies]);
 
-  // entry point for the Copy button — checks for subtype-name clashes in the
-  // target company first, and if found, opens a confirmation popup before
-  // writing anything
   const handleCopy = useCallback(async () => {
     if (!sourceCompany || !selectedSelectType || !targetCompany || checkedSubtypes.size === 0 || targetCompany === sourceCompany) return;
 
@@ -342,58 +455,9 @@ export default function CopyRankPromotion() {
       return;
     }
 
-    setCopying(true);
     setCopyResult(null);
-
-    try {
-      const freshSnap = await getDocs(
-        query(
-          collection(db, COLLECTIONS.MLMTEMPLATE),
-          where("Company",    "==", targetCompany),
-          where("SelectType", "==", selectedSelectType),
-        ),
-      );
-      const existingSubtypeNames = new Set(
-        freshSnap.docs.map((d) => (d.data().Subtype || "").trim()),
-      );
-
-      const conflicts = [...checkedSubtypes].filter((sub) =>
-        existingSubtypeNames.has(sub),
-      );
-
-      if (conflicts.length > 0) {
-        setCopying(false);
-        setConflictSubtypes(conflicts);
-        setShowConflictPopup(true);
-        return;
-      }
-    } catch (err) {
-      console.error("Conflict check failed", err);
-      setCopying(false);
-      setCopyResult({ copied: 0, skipped: 0, errors: ["conflict-check-failed"] });
-      return;
-    }
-
-    await runCopy(checkedSubtypes);
+    setShowNames(true);
   }, [sourceCompany, targetCompany, checkedSubtypes, selectedSelectType, runCopy, isAllCompaniesTarget, selectedTargetCompanies.length]);
-
-  // admin confirmed: duplicate the clashing subtypes as "<name> Copy"
-  const confirmDuplicate = useCallback(async () => {
-    setShowConflictPopup(false);
-    await runCopy(checkedSubtypes, new Set(conflictSubtypes));
-  }, [checkedSubtypes, conflictSubtypes, runCopy]);
-
-  // admin declined: skip the clashing subtypes, copy the rest as-is
-  const skipConflicting = useCallback(async () => {
-    setShowConflictPopup(false);
-    const nonConflicting = new Set(checkedSubtypes);
-    conflictSubtypes.forEach((s) => nonConflicting.delete(s));
-    if (nonConflicting.size === 0) {
-      setCopyResult({ copied: 0, skipped: 0, errors: [] });
-      return;
-    }
-    await runCopy(nonConflicting);
-  }, [checkedSubtypes, conflictSubtypes, runCopy]);
 
   const selectedCount = useMemo(
     () =>
@@ -472,7 +536,7 @@ export default function CopyRankPromotion() {
             setTargetCompany(previous => previous === ALL_COMPANIES_TARGET ? previous : "");
             setExcludedCompanyIds(new Set());
             setCopyResult(null);
-            setShowConflictPopup(false);
+            setShowNames(false);
           }}
           className={selectCls}
         >
@@ -499,7 +563,7 @@ export default function CopyRankPromotion() {
                       setSelectedSelectType(t.value);
                       setCheckedSubtypes(new Set());
                       setCopyResult(null);
-                      setShowConflictPopup(false);
+                      setShowNames(false);
                     }}
                     className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${
                       selectedSelectType === t.value
@@ -593,7 +657,7 @@ export default function CopyRankPromotion() {
                         onChange={() => toggleSubtype(sub)}
                       />
                       <span className="flex-1 text-sm font-medium text-gray-800 dark:text-gray-200">
-                        {sub}
+                        {sub || "(no subtype)"}
                       </span>
                       <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 font-medium flex-shrink-0">
                         {count} template{count !== 1 ? "s" : ""}
@@ -652,7 +716,7 @@ export default function CopyRankPromotion() {
                     </>
                   ) : (
                     <>
-                      Copies will be created under <span className="font-semibold text-violet-500">{targetName}</span>. Duplicates (same subtype + serial) are skipped automatically.
+                      You can edit the subtype name for <span className="font-semibold text-violet-500">{targetName}</span> in the next step.
                     </>
                   )}
                 </p>
@@ -660,63 +724,15 @@ export default function CopyRankPromotion() {
             </div>
           )}
 
-          {/* Duplicate subtype confirmation popup */}
-          {showConflictPopup && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-              <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-500/10 flex items-center justify-center flex-shrink-0">
-                    <TriangleThunderbolt className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  </div>
-                  <h2
-                    className="text-base font-bold text-gray-900 dark:text-white"
-                    style={{ fontFamily: "'Syne', sans-serif" }}
-                  >
-                    Subtype already exists
-                  </h2>
-                </div>
-
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  <strong>{targetName}</strong> already has {conflictSubtypes.length === 1 ? "a subtype" : "subtypes"} with the same name:
-                </p>
-
-                <ul className="space-y-1 max-h-40 overflow-y-auto">
-                  {conflictSubtypes.map((sub) => (
-                    <li
-                      key={sub}
-                      className="text-sm px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 font-medium"
-                    >
-                      {sub}
-                    </li>
-                  ))}
-                </ul>
-
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Do you want to duplicate {conflictSubtypes.length === 1 ? "it" : "them"} anyway? The copy will be saved as{" "}
-                  <span className="font-semibold text-gray-800 dark:text-gray-200">
-                    "{conflictSubtypes[0]} Copy"
-                  </span>
-                  {conflictSubtypes.length > 1 ? ", and so on." : "."}
-                </p>
-
-                <div className="flex items-center justify-end gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={skipConflicting}
-                    className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                  >
-                    Skip {conflictSubtypes.length === 1 ? "it" : "them"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={confirmDuplicate}
-                    className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20"
-                  >
-                    Yes, duplicate it
-                  </button>
-                </div>
-              </div>
-            </div>
+          {showNames && !isAllCompaniesTarget && (
+            <SubtypeNameDialog
+              selected={checkedSubtypes}
+              groups={subtypeMap}
+              targetName={targetName}
+              copying={copying}
+              onCopy={names => runCopy(new Set(names.keys()), names)}
+              onCancel={() => setShowNames(false)}
+            />
           )}
 
           {/* Result banner */}

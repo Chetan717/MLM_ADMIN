@@ -105,6 +105,9 @@ export function GraphicsLinkRow({
 
   const isRankB = selType === "Rank_Promotion_B";
   const [format, setFormat] = useState("square");
+  const savedInk = String(item.rankBFooterColor ?? "").trim().toLowerCase();
+  const footerColor = /^(black|#000|#000000)$/.test(savedInk) ? "black" :
+    /^(white|#fff|#ffffff)$/.test(savedInk) ? "white" : null;
   const showReel = isRankB && format === "reel";
   const { requestDelete, DeleteAuthModal, BlockedToast } = useAdminDeleteGuard();
 
@@ -207,6 +210,31 @@ export function GraphicsLinkRow({
                   ))}
                 </div>
               )}
+              {isRankB && (
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">Footer text color</legend>
+                  <div className="flex gap-2">
+                    {["black", "white"].map((color) => (
+                      <button key={color} type="button"
+                        // Committing a URL inserts a preview above these buttons.
+                        // Defer that blur until click so the target cannot move mid-tap.
+                        onMouseDown={(e) => {
+                          if (e.button === 0 && document.activeElement?.type === "url") e.preventDefault();
+                        }}
+                        onClick={(e) => {
+                          e.currentTarget.focus({ preventScroll: true });
+                          update("rankBFooterColor", color);
+                        }}
+                        aria-pressed={footerColor === color}
+                        className="flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm capitalize text-gray-700 dark:text-gray-200 aria-pressed:border-violet-500 aria-pressed:ring-1 aria-pressed:ring-violet-500">
+                        <span aria-hidden="true" style={{backgroundColor:color}} className="h-4 w-4 rounded-full border border-gray-300" />
+                        {color}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{footerColor ? "Applies to all footer text on Square and Reel." : "Automatic contrast until you choose Black or White."}</p>
+                </fieldset>
+              )}
               <div className={isRankB ? "rb-uploads" : undefined}>
               <div className={isRankB ? "rb-media space-y-4" : "space-y-4"}
                 data-rankb-panel={isRankB ? "square" : undefined} data-visible={!showReel}>
@@ -261,37 +289,12 @@ export function GraphicsLinkRow({
                   placeholder="Paste video URL or click ↑ to upload (max 18s)"
                 />
               </div>
-              {isRankB && (
-                <fieldset className="space-y-2">
-                  <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">Footer text color</legend>
-                  <div className="flex gap-2">
-                    {["black", "white"].map((color) => (
-                      <button key={color} type="button"
-                        // Committing a URL inserts a preview above these buttons.
-                        // Defer that blur until click so the target cannot move mid-tap.
-                        onMouseDown={(e) => {
-                          if (e.button === 0 && document.activeElement?.type === "url") e.preventDefault();
-                        }}
-                        onClick={(e) => {
-                          e.currentTarget.focus({ preventScroll: true });
-                          update("rankBFooterColor", color);
-                        }}
-                        aria-pressed={(item.rankBFooterColor || "black") === color}
-                        className="flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm capitalize text-gray-700 dark:text-gray-200 aria-pressed:border-violet-500 aria-pressed:ring-1 aria-pressed:ring-violet-500">
-                        <span aria-hidden="true" style={{backgroundColor:color}} className="h-4 w-4 rounded-full border border-gray-300" />
-                        {color}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Company name on the square footer.</p>
-                </fieldset>
-              )}
               {isRankB && <>
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
                     <FieldLabel>Profile Mute Footer Image</FieldLabel>
                     {isRankB && <p className="text-xs text-gray-600 dark:text-gray-300">
                       Upload a 1080 × 120 strip. Match the “Best Wishes From” side to Image Placement.
-                      Original shows the profile. Swipe to this strip for the company name only.
+                      Original shows the profile. Use this strip for profile details first and the company name last.
                     </p>}
                     <ImageUploadInput onUploadStateChange={trackUpload}
                       value={item.mute_footer || ""}
