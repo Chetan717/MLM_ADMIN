@@ -4,10 +4,11 @@ const slots = [
   ['Showcase', 'Showcase_url', 'showcase', 'cover'],
   ['ShowCaseForm', 'ShowCaseForm', 'showcase-form', 'cover'],
   ['Background', 'url', 'graphics'],
-  ['Suggestion', 'suggestionImage', 'suggestion'],
+  ['Suggestion', 'suggestionImage', 'suggestion', 'preview'],
+  ['ReelBackground', 'reelBackgroundUrl', 'graphics', 'reel'],
   ['RankName', 'rankNameImageUrl', 'rank-name-images', 'rank'],
   ['ProfileMuteFooter', 'mute_footer', 'profile-mute-footer', 'rank'],
-  ['IncomeBadge', 'mute_income', 'profile-mute-income', 'rank'],
+  ['IncomeBadge', 'bannerId', 'badges', 'rank'],
   ['TripBadge', 'trip_batch_image', 'trip-batch-image', 'rank'],
   ['TripDetail', 'trip_detail_image', 'trip-detail-image', 'rank'],
   ['Badge', 'bannerId', 'badges', 'badge'],
@@ -15,6 +16,8 @@ const slots = [
   ['NameImage', 'nameImageUrl', 'name-images', 'name'],
 ];
 const movie = ['Background', 'backgroundVideoUrl', 'graphics-videos'];
+const reelMovie = ['ReelBackground', 'reelBackgroundVideoUrl', 'graphics-videos'];
+export const supportsReel = (type) => ['Rank_Promotion', 'Rank_Promotion_B'].includes(type);
 export const normal = (s) =>
   String(s ?? '')
     .normalize('NFC')
@@ -24,11 +27,13 @@ export const normal = (s) =>
 export const dated = (s) => s.MainType === 'General' && ['Festival', 'Trending'].includes(s.SelectType);
 export function available(type) {
   return slots.filter(([, , , tag]) => {
+    if (tag === 'reel') return supportsReel(type);
+    if (tag === 'preview') return !isRankPromotionType(type);
     if (tag === 'rank') return isRankPromotionType(type);
     if (tag === 'meeting') return ['Meeting', 'General_Meeting'].includes(type);
     if (tag === 'name') return ['Achievements', 'Achievements_B', 'Income'].includes(type);
     if (tag === 'badge')
-      return !['Festival', 'Today_Trending', 'ThankYou_Banner_B', 'ThankYou_Banner', 'Meeting'].includes(
+      return !isRankPromotionType(type) && !['Festival', 'Today_Trending', 'ThankYou_Banner_B', 'ThankYou_Banner', 'Meeting'].includes(
         type,
       );
     return true;
@@ -71,6 +76,7 @@ export function indexEntries(entries, scope, mode) {
     throw Error('Choose up to 5,000 files and 3 GiB uncompressed per batch.');
   const groups = new Map();
   const fields = available(scope.SelectType);
+  const rank = isRankPromotionType(scope.SelectType);
   for (const entry of entries) {
     const parts = entry.path.split('/');
     const folder = parts[0],
@@ -99,11 +105,26 @@ export function indexEntries(entries, scope, mode) {
       bad('Use Combined to mix images and videos.');
       continue;
     }
-    const slot = video
-      ? ['background', 'video', 'backgroundvideo'].includes(base(match[1]))
-        ? movie
-        : null
-      : fields.find(([name, field]) => [base(name), base(field)].includes(base(match[1])));
+    let name = base(match[1]);
+    // Older packs may still have a per-side preview. Validate its path but never upload it.
+    const oldPreview = rank && !video && ['suggestion', 'suggestionimage', 'showcase', 'reelshowcase',
+      'reelshowcaseurl'].includes(name) && parts.length === 4;
+    if (rank && name === 'badge') name = 'incomebadge';
+    let slot;
+    if (video) {
+      if (['background', 'video', 'backgroundvideo'].includes(name)) slot = movie;
+      if (supportsReel(scope.SelectType) &&
+          ['reelbackground', 'reelvideo', 'reelbackgroundvideo', 'reelbackgroundvideourl'].includes(name))
+        slot = reelMovie;
+    } else if (!oldPreview) {
+      slot = fields.find(([label, field]) => [base(label), base(field)].includes(name));
+    }
+    if (oldPreview) {
+      if (!cleanName(parts[1]) || !['left', 'right'].includes(normal(parts[2]))) {
+        bad('Use a design ID followed by Left or Right.');
+      }
+      continue;
+    }
     if (!slot || (slot[3] === 'cover') !== (parts.length === 2)) {
       bad('Unknown name or folder for this type. See ZIP guide.');
       continue;
@@ -182,14 +203,17 @@ export function planBatch(groups, scope, docs, edits = new Map(), excluded = new
       const pair = pairs.get(tag(design, side)) || {};
       const label = design + ' / ' + side + ' — ';
       const stills = assets.filter((a) => !a.video);
-      const video = assets.find((a) => a.video);
+      const movies = assets.filter((a) => a.video);
+      const rank = isRankPromotionType(scope.SelectType);
       const hasImage = !!pair.image?.url;
       const createImage = !pair.image && stills.some((a) => a.field === 'url');
-      const createVideo = !!video && !pair.video;
+      // A separate Square video keeps the original available in the image tab.
+      // Reel-only video can live on the still when there is no Square movie.
+      const createVideo = !pair.video && movies.some((a) => a.field === 'backgroundVideoUrl');
       if (!hasImage && !createImage)
         issues.push(
           label +
-            (video ? 'Unmatched video. Import the matching image first.' : 'Missing Background image.'),
+            (movies.length ? 'Unmatched video. Import the matching image first.' : 'Missing Background image.'),
         );
       if (pair.image && !hasImage) issues.push(label + 'Existing image is incomplete. Repair in Edit.');
       if (createImage && isRankPromotionType(scope.SelectType)) {
@@ -207,9 +231,19 @@ export function planBatch(groups, scope, docs, edits = new Map(), excluded = new
         if (!stills.some((a) => a.field === 'rankNameImageUrl'))
           warnings.push(label + 'No separate RankName layer.');
       }
-      // Imports are additive. Never overwrite manually changed graphics or an existing video.
-      const pending = [...(createImage ? stills : []), ...(createVideo ? [video] : [])];
-      return { ...row, existing: pair.image, createImage, createVideo, pending };
+      // A second ZIP may add missing Reel media or shared layers to a saved design.
+      // Never overwrite filled fields or match by the order of the rows.
+      const pendingImages = createImage ? stills : stills.filter(
+        (a) => rank && hasImage && a.field !== 'url' && !pair.image[a.field],
+      );
+      const pendingVideos = movies.filter((a) =>
+        !pair.video?.[a.field] && !pair.image?.[a.field],
+      );
+      if (rank && stills.some((a) => a.field === 'trip_detail_image') &&
+          !pair.image?.trip_batch_image && !stills.some((a) => a.field === 'trip_batch_image'))
+        warnings.push(label + 'TripDetail is usually paired with TripBadge.');
+      const pending = [...pendingImages, ...pendingVideos];
+      return { ...row, existing: pair.image, existingVideo: pair.video, createImage, createVideo, pending };
     });
     const uploads = [...cover, ...sides.flatMap((s) => s.pending)];
     return {
@@ -263,14 +297,16 @@ export function buildFields(p, s, urls, serial = 1) {
   const newLink = () => {
     const row = emptyGraphicsLink();
     delete row._key;
+    if (isRankPromotionType(s.SelectType)) delete row.mute_income;
     while (ids.has(row.id)) row.id++;
     ids.add(row.id);
     return row;
   };
   for (const r of p.sides) {
+    const fields = values(r.pending.filter((a) => !a.video));
+    const movies = values(r.pending.filter((a) => a.video));
     let image = r.existing;
     if (r.createImage) {
-      const fields = values(r.pending.filter((a) => !a.video));
       image = {
         ...newLink(),
         bulkDesignId: r.design,
@@ -281,11 +317,21 @@ export function buildFields(p, s, urls, serial = 1) {
         ...fields,
       };
       links.push(image);
+    } else if (Object.keys(fields).length) {
+      image = { ...image, ...fields };
+      links[links.indexOf(r.existing)] = image;
     }
-    // The app separates image and video tabs by backgroundVideoUrl. Keep both rows.
     if (r.createVideo) {
       const { id, qualityId } = newLink();
-      links.push({ ...image, id, qualityId, ...values(r.pending.filter((a) => a.video)) });
+      links.push({ ...image, id, qualityId, ...movies });
+    } else if (r.existingVideo && r.pending.length) {
+      const video = { ...r.existingVideo, ...movies };
+      for (const [key, value] of Object.entries(fields)) {
+        if (!video[key]) video[key] = value;
+      }
+      links[links.indexOf(r.existingVideo)] = video;
+    } else if (movies.reelBackgroundVideoUrl) {
+      links[links.indexOf(image)] = { ...image, ...movies };
     }
   }
   const initial = p.before

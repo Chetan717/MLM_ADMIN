@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getSelectTypes, getFilterOptions } from '../Constant.js';
+import { getSelectTypes, getFilterOptions, isRankPromotionType } from '../Constant.js';
 import { readArchive } from './zip.js';
 import { prepareAsset } from './media.js';
-import { checkScope, dated, available, indexEntries, planBatch } from './plan.js';
+import { checkScope, dated, available, indexEntries, planBatch, supportsReel } from './plan.js';
 import { createSession, transfer, actionable } from './transfer.js';
 import TemplateSelect from '../../../components/SearchableSelect.jsx';
 import './bulk.css';
@@ -161,8 +161,8 @@ function Tile({ plan: p, changeName, toggle, open, disabled }) {
     first.find((a) => a.field === 'url') ||
     first[0];
   const defects = p.issues.length;
-  const images = p.sides.filter((r) => r.createImage).length,
-    videos = p.sides.filter((r) => r.createVideo).length;
+  const videos = p.uploads.filter((a) => a.video).length;
+  const images = p.uploads.length - videos;
   return (
     <section className={'bu-tile' + (!p.selected ? ' bu-off' : '') + (defects ? ' bu-warn' : '')}>
       <div className="bu-tile-head">
@@ -219,7 +219,7 @@ function Tile({ plan: p, changeName, toggle, open, disabled }) {
         {images} new <Icon name="video" />
         {videos} new
       </div>
-      {!!p.skipCount && !defects && <small>{p.skipCount} existing files skipped</small>}
+      {!!p.skipCount && !defects && <small>{p.skipCount} files skipped</small>}
       {!!defects && (
         <div className="bu-errors">
           {p.issues.map((issue, i) => (
@@ -243,6 +243,8 @@ function Tile({ plan: p, changeName, toggle, open, disabled }) {
   );
 }
 function Guide({ scope }) {
+  const rank = isRankPromotionType(scope.SelectType);
+  const reel = supportsReel(scope.SelectType);
   return (
     <>
       <h2>ZIP guide</h2>
@@ -250,29 +252,62 @@ function Guide({ scope }) {
         One company and template type per batch. Each top-level folder names a subtype. Keep the same design
         ID and side in both packs.
       </p>
-      <pre>
-        {
-          'Gold/Showcase.webp\nGold/GOLD-001/Left/Background.webp\nGold/GOLD-001/Right/Background.webp\nGold/GOLD-001/Left/Background.mp4\nGold/GOLD-001/Right/Background.mp4'
-        }
-      </pre>
-      <p>
-        New subtypes need Showcase. ShowCaseForm is optional. Include Left and Right backgrounds for each
-        new rank. Videos can follow separately. MP4 or WebM, up to 18 seconds and 100 MiB each.
-      </p>
-      <h3>Image names for {scope.SelectType.replaceAll('_', ' ')}</h3>
-      <p>
-        {available(scope.SelectType)
-          .filter((v) => v[3] !== 'cover')
-          .map((v) => v[0])
-          .join(', ')}
-        .
-      </p>
+      {rank ? (
+        <>
+          <h3>One cover per new subtype</h3>
+          <pre>{'DIAMOND/Showcase.webp'}</pre>
+          <p>ShowCaseForm.webp is optional. Leave both files out of the Left and Right folders.</p>
+          <h3>Repeat these files on each side</h3>
+          <pre>{[
+            'DIAMOND/DIAMOND-001/Left/',
+            '  Background.webp',
+            '  Background.mp4',
+            ...(reel ? ['  ReelBackground.webp', '  ReelBackground.mp4'] : []),
+            '  RankName.webp',
+            '  IncomeBadge.webp',
+            '  ProfileMuteFooter.webp',
+            '  TripBadge.webp',
+            '  TripDetail.webp',
+            'DIAMOND/DIAMOND-001/Right/',
+          ].join('\n')}</pre>
+          <p>Each new design needs a Square background image on both sides. For a second design, use DIAMOND-002.</p>
+          {reel && (
+            <p>Use Background for Square (1:1) and ReelBackground for Reel (9:16).
+              {' '}{scope.SelectType === 'Rank_Promotion_B'
+                ? 'For Rank Promotion B, include the Reel footer in the Reel background.'
+                : 'Reel uses the Square layers for the same side.'}
+            </p>
+          )}
+          <p>IncomeBadge.webp is the This Week Income badge. For a trip, use TripBadge.webp and its matching TripDetail.webp. Otherwise leave both out.</p>
+          <p>Use Combined for images and videos together. For separate packs, import Images first, then Videos with matching folder names. MP4 or WebM, up to 18 seconds and 100 MiB per video.</p>
+        </>
+      ) : (
+        <>
+          <pre>
+            {
+              'Gold/Showcase.webp\nGold/GOLD-001/Left/Background.webp\nGold/GOLD-001/Right/Background.webp\nGold/GOLD-001/Left/Background.mp4\nGold/GOLD-001/Right/Background.mp4'
+            }
+          </pre>
+          <p>
+            New subtypes need Showcase. ShowCaseForm is optional. Include Left and Right backgrounds for each
+            new rank. Videos can follow separately. MP4 or WebM, up to 18 seconds and 100 MiB each.
+          </p>
+          <h3>Image names for {scope.SelectType.replaceAll('_', ' ')}</h3>
+          <p>
+            {available(scope.SelectType)
+              .filter((v) => v[3] !== 'cover')
+              .map((v) => v[0])
+              .join(', ')}
+            .
+          </p>
+        </>
+      )}
       <p>
         Use WebP, PNG or JPEG. Standard ZIP only, up to 1.5 GiB each, 5,000 files and 3 GiB extracted per
         batch. Split large packs by subtype.
       </p>
       <p>
-        Existing graphics and access settings stay unchanged. To rename later, open Templates, Edit, then
+        Filled fields and access settings stay unchanged. To rename later, open Templates, Edit, then
         Subtype. Videos match the original folder or current name.
       </p>
     </>

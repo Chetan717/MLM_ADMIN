@@ -34,6 +34,10 @@ export function FieldLabel({ children, required }) {
   );
 }
 
+function ZipFileHint({ name }) {
+  return <code className="text-xs font-medium text-violet-700 dark:text-violet-300">{name}</code>;
+}
+
 // ── Condition helpers — mirrors old GraphicsLinkSingle logic exactly ──────────
 // selType === 'Achievements' || 'Achievements-B'  →  show nameImageUrl
 const isAchievement = (t) =>
@@ -86,7 +90,6 @@ function PreviewTile({ src, label }) {
 // Template media keeps the same logical folder names, now namespaced by template id in R2:
 // templates/meeting-badge-image
 // templates/profile-mute-footer
-// templates/profile-mute-income
 // templates/trip-batch-image
 // templates/trip-detail-image
 // Graphics Link previews remain visible. The separate template showcase stays editable.
@@ -205,7 +208,9 @@ export function GraphicsLinkRow({
     : isIncome(selType)
       ? "Proof Frame for Income"
       : `${selType || "Type"} Graphic`;
-  const bannerLabel = isAchievement(selType)
+  const bannerLabel = canShowRankNameImage
+    ? "This Week Income Badge Image"
+    : isAchievement(selType)
     ? "Add Frame For Middle Image"
     : isIncome(selType)
       ? "Add Badge Photo for Income"
@@ -310,15 +315,16 @@ export function GraphicsLinkRow({
               <div className={supportsReel ? "rb-media space-y-4" : "space-y-4"}
                 data-rankb-panel={supportsReel ? "square" : undefined} data-visible={!showReel}>
                 {supportsReel && <h3>Square <small>1080 × 1080</small></h3>}
-              <GraphicShowcase label="Suggestion Image URL" onUploadStateChange={trackUpload}
+              {!canShowRankNameImage && <GraphicShowcase label="Suggestion Image URL" onUploadStateChange={trackUpload}
                 value={item.suggestionImage || ""}
                 onChange={(v) => update("suggestionImage", v)}
                 storagePath={`${storageBasePath}/suggestion`} provider={uploadProvider}
-                placeholder="Paste URL or click ↑ to upload" />
+                placeholder="Paste URL or click ↑ to upload" />}
 
               {/* Background Image (url) — always shown */}
               <div className="flex flex-col gap-1.5">
                 <FieldLabel required>Background Image URL</FieldLabel>
+                {canShowRankNameImage && <ZipFileHint name="Background.webp" />}
                 <ImageUploadInput onUploadStateChange={trackUpload}
                   value={item.url || ""}
                   onChange={(v) => update("url", v)}
@@ -326,7 +332,7 @@ export function GraphicsLinkRow({
                   provider={uploadProvider}
                   placeholder="Paste URL or click ↑ to upload"
                 />
-                {item.suggestionImage?.trim() && item.suggestionImage !== item.url && (
+                {!canShowRankNameImage && item.suggestionImage?.trim() && item.suggestionImage !== item.url && (
                   <button
                     type="button"
                     onClick={() => update("url", item.suggestionImage)}
@@ -335,7 +341,7 @@ export function GraphicsLinkRow({
                     Use suggestion image as background
                   </button>
                 )}
-                {item.suggestionImage?.trim() && !item.url?.trim() && (
+                {!canShowRankNameImage && item.suggestionImage?.trim() && !item.url?.trim() && (
                   <p className="text-xs text-gray-400">
                     Tip: Click above to reuse the suggestion image for the
                     background instead of uploading it again.
@@ -346,6 +352,7 @@ export function GraphicsLinkRow({
               {/* Background Video URL — always shown, max 18s */}
               <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-sky-50/50 dark:bg-sky-500/5 border border-sky-100 dark:border-sky-500/20">
                 <FieldLabel>Background Video URL</FieldLabel>
+                {canShowRankNameImage && <ZipFileHint name="Background.mp4" />}
                 <VideoUploadInput onUploadStateChange={trackUpload}
                   value={item.backgroundVideoUrl || ""}
                   onChange={(v) => update("backgroundVideoUrl", v)}
@@ -357,6 +364,7 @@ export function GraphicsLinkRow({
               {isRankB && <>
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
                     <FieldLabel>Profile Mute Footer Image</FieldLabel>
+                    <ZipFileHint name="ProfileMuteFooter.webp" />
                     {isRankB && <p className="text-xs text-gray-600 dark:text-gray-300">
                       Upload a 1080 × 120 strip. Match the “Best Wishes From” side to Image Placement.
                       Original shows the profile. Use this strip for profile details first and the company name last.
@@ -369,28 +377,14 @@ export function GraphicsLinkRow({
                       placeholder="Paste URL or click ↑ to upload profile mute footer image"
                     />
                   </div>
-                  <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
-                    <FieldLabel>Profile Mute This Week Income Image</FieldLabel>
-                    <ImageUploadInput onUploadStateChange={trackUpload}
-                      value={item.mute_income || ""}
-                      onChange={(v) => update("mute_income", v)}
-                      storagePath={`${storageBasePath}/profile-mute-income`}
-                      provider={uploadProvider}
-                      placeholder="Paste URL or click ↑ to upload profile mute this week income image"
-                    />
-                  </div>
               </>}
               </div>
               {supportsReel && (
                 <div data-visible={showReel} className="rb-media space-y-4" data-rankb-panel="reel">
                   <h3>Reel <small>1080 × 1920</small></h3>
-                  <GraphicShowcase label="Reel Showcase Image" onUploadStateChange={trackUpload}
-                    value={item.reelShowcaseUrl || ""}
-                    onChange={(v) => update("reelShowcaseUrl", v)}
-                    storagePath={`${storageBasePath}/suggestion`} provider={uploadProvider}
-                    placeholder="Optional 9:16 preview or URL" />
                   <div className="flex flex-col gap-1.5">
                     <FieldLabel>Reel Background Image</FieldLabel>
+                    <ZipFileHint name="ReelBackground.webp" />
                     <ImageUploadInput onUploadStateChange={trackUpload} value={item.reelBackgroundUrl || ""}
                       onChange={(v) => update("reelBackgroundUrl", v)}
                       storagePath={`${storageBasePath}/graphics`} provider={uploadProvider}
@@ -398,6 +392,7 @@ export function GraphicsLinkRow({
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <FieldLabel>Reel Background Video</FieldLabel>
+                    <ZipFileHint name="ReelBackground.mp4" />
                     <VideoUploadInput onUploadStateChange={trackUpload} value={item.reelBackgroundVideoUrl || ""}
                       onChange={(v) => update("reelBackgroundVideoUrl", v)}
                       storagePath={`${storageBasePath}/graphics-videos`} provider={uploadProvider}
@@ -432,6 +427,7 @@ export function GraphicsLinkRow({
               {canShowRankNameImage && (
                 <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-amber-50/50 dark:bg-amber-500/5 border border-amber-100 dark:border-amber-500/20">
                   <FieldLabel>Upload Rank Name Image</FieldLabel>
+                  <ZipFileHint name="RankName.webp" />
                   <ImageUploadInput onUploadStateChange={trackUpload}
                     value={item.rankNameImageUrl || ""}
                     onChange={(v) => update("rankNameImageUrl", v)}
@@ -457,6 +453,7 @@ export function GraphicsLinkRow({
               {canShowBannerId && (
                 <div className="flex flex-col gap-1.5">
                   <FieldLabel>{bannerLabel}</FieldLabel>
+                  {canShowRankNameImage && <ZipFileHint name="IncomeBadge.webp" />}
                   <ImageUploadInput onUploadStateChange={trackUpload}
                     value={String(item.bannerId || "")}
                     onChange={(v) => update("bannerId", v)}
@@ -509,6 +506,7 @@ export function GraphicsLinkRow({
                   {!isRankB && <>
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
                     <FieldLabel>Profile Mute Footer Image</FieldLabel>
+                    <ZipFileHint name="ProfileMuteFooter.webp" />
                     <ImageUploadInput onUploadStateChange={trackUpload}
                       value={item.mute_footer || ""}
                       onChange={(v) => update("mute_footer", v)}
@@ -518,19 +516,10 @@ export function GraphicsLinkRow({
                     />
                   </div>
 
-                  <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
-                    <FieldLabel>Profile Mute This Week Income Image</FieldLabel>
-                    <ImageUploadInput onUploadStateChange={trackUpload}
-                      value={item.mute_income || ""}
-                      onChange={(v) => update("mute_income", v)}
-                      storagePath={`${storageBasePath}/profile-mute-income`}
-                      provider={uploadProvider}
-                      placeholder="Paste URL or click ↑ to upload profile mute this week income image"
-                    />
-                  </div>
                   </>}
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
                     <FieldLabel>Trip Badge Image (optional)</FieldLabel>
+                    <ZipFileHint name="TripBadge.webp" />
                     <ImageUploadInput onUploadStateChange={trackUpload}
                       value={item.trip_batch_image || ""}
                       onChange={(v) => update("trip_batch_image", v)}
@@ -542,6 +531,7 @@ export function GraphicsLinkRow({
 
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
                     <FieldLabel>Trip Detail Image (with badge)</FieldLabel>
+                    <ZipFileHint name="TripDetail.webp" />
                     <ImageUploadInput onUploadStateChange={trackUpload}
                       value={item.trip_detail_image || ""}
                       onChange={(v) => update("trip_detail_image", v)}
@@ -717,7 +707,7 @@ export function GraphicsLinksField({
     {warning && selType && <div className="gl-warning">
       <strong>Before notifying customers</strong>
       <p>{warning}</p>
-      {active && String(active.active).toLowerCase() !== "false" && !active.url && !active.backgroundVideoUrl &&
+      {!isRankPromotionType(selType) && active && String(active.active).toLowerCase() !== "false" && !active.url && !active.backgroundVideoUrl &&
         publicImage(showcase) && <button type="button" disabled={busy}
           onClick={() => {
             if (window.confirm("Use the showcase as the actual design background? Only choose this if it is a clean, ready-to-use background."))
@@ -730,7 +720,7 @@ export function GraphicsLinksField({
         <div>
           {items.slice(first,first+5).map((row,offset) => {
             const i = first + offset, flagged = issue(row,i);
-            const src = row.suggestionImage || row.url;
+            const src = isRankPromotionType(selType) ? row.url : row.suggestionImage || row.url;
             return <button type="button" key={row._key} disabled={busy} onClick={()=>select(i)}
               aria-pressed={i===index} aria-label={'Graphic '+(i+1)+(flagged?' · quality issue':'')}
               onContextMenu={e=>e.preventDefault()} className={flagged?'flagged':''}>
