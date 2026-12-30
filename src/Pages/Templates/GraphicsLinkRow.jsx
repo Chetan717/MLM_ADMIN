@@ -108,7 +108,8 @@ export function GraphicsLinkRow({
   const savedInk = String(item.rankBFooterColor ?? "").trim().toLowerCase();
   const footerColor = /^(black|#000|#000000)$/.test(savedInk) ? "black" :
     /^(white|#fff|#ffffff)$/.test(savedInk) ? "white" : null;
-  const showReel = isRankB && format === "reel";
+  const supportsReel = isRankB || selType === "Rank_Promotion";
+  const showReel = supportsReel && format === "reel";
   const { requestDelete, DeleteAuthModal, BlockedToast } = useAdminDeleteGuard();
 
   const update = useCallback(
@@ -178,7 +179,7 @@ export function GraphicsLinkRow({
         <div className="p-4">
           <div className="flex gap-4">
             {/* ── Left: form fields ── */}
-            <div className={isRankB ? "rb-workspace min-w-0 flex-1 space-y-4" : "flex-1 space-y-4 min-w-0"}>
+            <div className={supportsReel ? "rb-workspace min-w-0 flex-1 space-y-4" : "flex-1 space-y-4 min-w-0"}>
               {/* Auto-generated ID — read-only display */}
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700">
                 <span className="text-xs text-gray-400 dark:text-gray-500">
@@ -198,7 +199,7 @@ export function GraphicsLinkRow({
                 <input type="number" value={String(item.incmNameId || "")} onChange={(e) => update("incmNameId", e.target.value)} className={inputCls} placeholder="e.g. 3" />
               </div> */}
 
-              {isRankB && (
+              {supportsReel && (
                 <div role="group" aria-label="Graphic size" className="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-900">
                   {[["square", "Square 1:1"], ["reel", "Reel 9:16"]].map(([value, title]) => (
                     <button type="button" key={value} aria-pressed={format === value}
@@ -235,10 +236,10 @@ export function GraphicsLinkRow({
                   <p className="text-xs text-gray-500 dark:text-gray-400">{footerColor ? "Applies to all footer text on Square and Reel." : "Automatic contrast until you choose Black or White."}</p>
                 </fieldset>
               )}
-              <div className={isRankB ? "rb-uploads" : undefined}>
-              <div className={isRankB ? "rb-media space-y-4" : "space-y-4"}
-                data-rankb-panel={isRankB ? "square" : undefined} data-visible={!showReel}>
-                {isRankB && <h3>Square <small>1080 × 1080</small></h3>}
+              <div className={supportsReel ? "rb-uploads" : undefined}>
+              <div className={supportsReel ? "rb-media space-y-4" : "space-y-4"}
+                data-rankb-panel={supportsReel ? "square" : undefined} data-visible={!showReel}>
+                {supportsReel && <h3>Square <small>1080 × 1080</small></h3>}
               {/* Suggestion Image — always shown */}
               <div className="flex flex-col gap-1.5">
                 <FieldLabel>Suggestion Image URL</FieldLabel>
@@ -316,7 +317,7 @@ export function GraphicsLinkRow({
                   </div>
               </>}
               </div>
-              {isRankB && (
+              {supportsReel && (
                 <div data-visible={showReel} className="rb-media space-y-4" data-rankb-panel="reel">
                   <h3>Reel <small>1080 × 1920</small></h3>
                   <div className="flex flex-col gap-1.5">
@@ -324,7 +325,7 @@ export function GraphicsLinkRow({
                     <ImageUploadInput onUploadStateChange={trackUpload} value={item.reelShowcaseUrl || ""}
                       onChange={(v) => update("reelShowcaseUrl", v)}
                       storagePath={`${storageBasePath}/suggestion`} provider={uploadProvider}
-                      placeholder="Upload a 9:16 preview or paste its URL" />
+                      placeholder="Optional 9:16 preview or URL" />
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <FieldLabel>Reel Background Image</FieldLabel>
@@ -341,7 +342,7 @@ export function GraphicsLinkRow({
                       placeholder="Upload a 9:16 video or paste its URL (max 18s)" />
                   </div>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Include the footer in the background. Use the same achiever side as Square.{" "}
+                    {isRankB ? "Include the footer in the background." : "Use a plain 9:16 background. The rank, income badge, trip and footer come from this Square design."} Use the same achiever side as Square.{" "}
                     {item.reelBackgroundUrl?.trim() || item.reelBackgroundVideoUrl?.trim()
                       ? "The editor shows profile details first. Swipe for the company name."
                       : "Add a background image or video to enable Reel in the editor."}
@@ -349,8 +350,8 @@ export function GraphicsLinkRow({
                 </div>
               )}
               </div>
-              {isRankB && <h3 className="text-sm font-semibold">Shared by Square and Reel</h3>}
-              <div className={isRankB ? "rb-shared" : "space-y-4"}>
+              {supportsReel && <h3 className="text-sm font-semibold">Shared by Square and Reel</h3>}
+              <div className={supportsReel ? "rb-shared" : "space-y-4"}>
               {/* nameImageUrl — ONLY Achievements / Achievements_B */}
               {canShowNameImage && (
                 <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-violet-50/50 dark:bg-violet-500/5 border border-violet-100 dark:border-violet-500/20">
