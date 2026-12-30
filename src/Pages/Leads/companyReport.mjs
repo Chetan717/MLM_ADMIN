@@ -158,3 +158,19 @@ export function matchingPeople(group, metric, query, oldest = false) {
   if (oldest) rows.sort((a,b)=>(a.last || Infinity) - (b.last || Infinity));
   return rows;
 }
+
+// Every view and export uses the unfiltered group size, even during a user search.
+export function percentOf(value, total) {
+  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(value) || value <= 0) return "0%";
+  return Math.min(100, Math.round(value * 1000 / total) / 10) + "%";
+}
+
+// Keep the labels and masking identical in the screen and its downloads.
+export const metricLabels = {
+  total: ["Total users", "कुल यूज़र"], created: ["Profile created", "प्रोफाइल बनी"],
+  pending: ["No profile", "प्रोफाइल नहीं बनी"], downloaded: ["Downloaded", "डाउनलोड किया"],
+  never: ["Never downloaded", "कभी डाउनलोड नहीं किया"], invalid: ["Invalid date", "अमान्य तारीख"]
+};
+export function maskedMobile(person) {
+  return person.suffix ? "+91 •••••• " + person.suffix : "—";
+}

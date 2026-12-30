@@ -26,17 +26,17 @@ dialog.mlm-export::backdrop{background:#15182f80}
 .mlm-export-head{padding:19px 23px 17px;position:relative}
 .mlm-export-head h2{font-size:20px;font-weight:700;letter-spacing:-.5px;margin:0}
 .mlm-export-head h2 span,.mlm-export-head button{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;color:var(--report-accent);background:#eee9ff}
-.mlm-export-head button{position:absolute;right:20px;top:19px;border-radius:50%;color:#515d78;background:#f1f3f8}
+.mlm-export-head button{position:absolute;right:20px;top:50%;transform:translateY(-50%);border-radius:50%;color:#515d78;background:#f1f3f8}
 .mlm-export-head button:hover{background:#e8ebf3}
-.mlm-export-head label{margin-right:56px;color:#4d5a73;font-size:13px;font-weight:550;min-width:0}
+.mlm-export-head label{color:#4d5a73;font-size:13px;font-weight:550;min-width:0}
 .mlm-export-head label span{position:relative;min-width:0}
 .mlm-export-head label svg{position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none}
-.mlm-export-head select{width:220px;max-width:100%;padding:10px 38px 10px 13px;appearance:none;border:1px solid #d9deed;border-radius:9px;background:#fff;color:#172039;font-weight:600;text-overflow:ellipsis}
-.mlm-export-sheet{overflow:auto;padding:20px 24px;background:#f1f3fa;border-block:1px solid #dfe3ef;min-height:95px;overscroll-behavior:contain}
+.mlm-export-head select{width:196px;max-width:100%;padding:10px 38px 10px 13px;appearance:none;border:1px solid #d9deed;border-radius:9px;background:#fff;color:#172039;font-weight:600;text-overflow:ellipsis}
+.mlm-export-sheet{position:relative;overflow:auto;padding:20px 24px;background:#f1f3fa;border-block:1px solid #dfe3ef;min-height:95px;overscroll-behavior:contain}
 .mlm-export-sheet button{display:block;width:100%;max-width:none;padding:0;border:none;cursor:zoom-in}
 .mlm-export-sheet .mlm-export-zoom{width:max(800px,140%);cursor:zoom-out}
 .mlm-export-sheet canvas{width:100%;display:block;height:auto;background:#fff;box-shadow:0 2px 9px #15153e12;border-radius:6px}
-.mlm-export-sr{position:absolute;width:1px;height:1px;display:block;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.mlm-export-sr,.mlm-export-people{position:absolute;top:0;left:0;width:1px;height:1px;display:block;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .mlm-export-actions{padding:16px 24px;color:#53607a;font-size:12.5px}
 .mlm-export-actions>div:first-child{flex-wrap:wrap;overflow-wrap:anywhere}
 .mlm-export-actions button{background:white;color:var(--report-accent);border:1px solid #d8cdf6;padding:12px 18px;min-height:43px;justify-content:center;font-size:13.5px;gap:8px;font-weight:650;border-radius:10px}
@@ -50,7 +50,7 @@ dialog.mlm-export::backdrop{background:#15182f80}
   dialog.mlm-export{width:100vw;border-radius:17px 17px 0 0;margin:auto 0 0;max-height:96dvh}
   .mlm-export-head,.mlm-export-actions{flex-direction:column;align-items:stretch;padding:15px}
   .mlm-export-head h2{font-size:18px;margin-right:40px}
-  .mlm-export-head button{top:14px;right:14px}
+  .mlm-export-head button{top:14px;right:14px;transform:none}
   .mlm-export-head label{margin:0}
   .mlm-export-head label span{flex:1}
   .mlm-export-head select{width:100%;font-size:14px}
@@ -63,4 +63,32 @@ dialog.mlm-export::backdrop{background:#15182f80}
   dialog.mlm-export{overflow:auto}
   .mlm-export-sheet{flex-shrink:0;max-height:60vh}
   .mlm-export-head,.mlm-export-actions{padding-block:8px}
+}
+
+.mlm-export-filters{margin-right:52px;display:flex;gap:14px;min-width:0}
+.mlm-export-head .mlm-export-filters label{display:grid;align-items:center;gap:5px;font-size:12px}
+.mlm-export-head .mlm-export-filters select{font-size:13px;padding-block:9px}
+.mlm-export-info{flex:none;padding:10px 24px;border-top:1px solid #e5e6f2;display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;color:#596484;font-size:12.5px}
+.mlm-export-info strong{color:#5131b5;font-size:14px;font-weight:650}
+.mlm-export-info>span{margin-left:auto}
+.mlm-export-info button{display:flex;align-items:center;gap:6px;padding:4px 8px;border:none;background:#eee9ff;border-radius:8px;color:#5531b8;font:inherit;max-width:100%}
+.mlm-export-info button span{max-width:185px;text-overflow:ellipsis;overflow:hidden}
+.mlm-export .mlm-export-actions>div:first-child{min-width:0}
+.mlm-export .mlm-export-actions>div:last-child{flex-shrink:0}
+@media(max-width:720px){
+  .mlm-export-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;gap:10px}
+  .mlm-export-head .mlm-export-filters select{width:100%;min-width:0;padding-inline:8px 25px;font-size:12px}
+  .mlm-export-head .mlm-export-filters svg{right:7px}
+  .mlm-export-info{padding:8px 15px;gap:4px 8px;font-size:11px}
+  .mlm-export-info strong{font-size:12px}
+  .mlm-export-actions>div:last-child button{padding-inline:5px;gap:5px;font-size:12px}
+}
+@media(max-width:370px){
+  .mlm-export-actions>div:last-child svg{display:none}
+  .mlm-export .mlm-export-info>span{margin-left:0}
+  .mlm-export .mlm-export-hint{display:none}
+}
+@media(max-height:510px){
+  dialog.mlm-export{overflow:auto}
+  .mlm-export-sheet{flex-shrink:0;max-height:55vh}
 }

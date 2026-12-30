@@ -2,7 +2,7 @@ import { publicImage } from "./Forms/graphicReadiness";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import "./GraphicsWorkspace.css";
 import "./RankBWorkspace.css";
-import { useState, useCallback, useRef, useImperativeHandle, useLayoutEffect } from "react";
+import { useId, useState, useCallback, useRef, useImperativeHandle, useLayoutEffect } from "react";
 import {
   TrashBin,
   ChevronDown,
@@ -50,7 +50,7 @@ const HIDE_BANNER = [
 ];
 const showBannerId = (t) => !HIDE_BANNER.includes(t);
 
-// hide position for Festival + Achievements
+// Keep the original placement visibility rule.
 const showPosition = (t) => ![""].includes(t);
 
 // Filter options change for Meeting
@@ -89,6 +89,71 @@ function PreviewTile({ src, label }) {
 // templates/profile-mute-income
 // templates/trip-batch-image
 // templates/trip-detail-image
+// Graphics Link previews remain visible. The separate template showcase stays editable.
+const GRAPHIC_SHOWCASE_UPLOADS = false;
+function GraphicShowcase({ label, ...props }) {
+  const locked = !GRAPHIC_SHOWCASE_UPLOADS;
+  // The upload component's clear button and native file input also need a disabled fieldset.
+  const block = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  return (
+    <fieldset disabled={locked} className="min-w-0 space-y-1.5"
+      onChangeCapture={locked ? block : undefined}
+      onDragOverCapture={locked ? block : undefined}
+      onDropCapture={locked ? block : undefined}>
+      <legend className="mb-1.5 w-full">
+        <span className="flex flex-wrap items-center justify-between gap-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+          {label}
+          {locked && <span className="rounded-md bg-gray-100 px-2 py-1 text-[11px] text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+            Upload off
+          </span>}
+        </span>
+      </legend>
+      <div className={locked ? "[&_input]:min-w-0 [&_button]:flex-none! [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50 [&_button.w-full]:hidden" : ""}>
+        <ImageUploadInput {...props} disabled={locked}
+          placeholder={locked ? "No showcase image" : props.placeholder} />
+      </div>
+    </fieldset>
+  );
+}
+
+// Committing a URL on blur can remove the warning above this card. Keep the
+// pointer target still until click, then focus it to commit any pending URL.
+function deferUrlBlur(event) {
+  if (event.button === 0 && document.activeElement?.type === "url") event.preventDefault();
+}
+
+function PlacementSwitch({ position, busy, onSelect }) {
+  const current = String(position || "left").toLowerCase();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 px-4 py-2.5 dark:border-gray-700">
+      <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Image Placement</span>
+      <div role="group" aria-label="Image Placement"
+        className="inline-flex rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-700 dark:bg-gray-900">
+        {POSITION_OPTIONS.map(({ value, name }) => (
+          <button key={value} type="button" disabled={busy} aria-pressed={current === value}
+            onMouseDown={deferUrlBlur}
+            onClick={event => {
+              event.currentTarget.focus({ preventScroll: true });
+              if (current !== value) onSelect(value);
+            }}
+            className={`inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 disabled:cursor-not-allowed disabled:opacity-60 ${current === value
+              ? "bg-violet-600 text-white shadow-sm"
+              : "text-gray-600 hover:bg-violet-50 dark:text-gray-300 dark:hover:bg-gray-800"}`}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none">
+              <rect x="1.5" y="2.5" width="15" height="13" rx="2.5" stroke="currentColor" strokeWidth="1.4"/>
+              <rect x={value === "left" ? 4 : 9} y="5" width="5" height="8" rx="1" fill="currentColor"/>
+            </svg>
+            {name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ── Single row (accordion) ────────────────────────────────────────────────────
 export function GraphicsLinkRow({
   item,
@@ -103,6 +168,8 @@ export function GraphicsLinkRow({
   uploadProvider = "firebase",
 }) {
 
+  const bodyId = useId();
+  const [expanded, setExpanded] = useState(true);
   const isRankB = selType === "Rank_Promotion_B";
   const [format, setFormat] = useState("square");
   const savedInk = String(item.rankBFooterColor ?? "").trim().toLowerCase();
@@ -125,6 +192,13 @@ export function GraphicsLinkRow({
   const canShowBannerId = showBannerId(selType);
   const canShowPosition = showPosition(selType);
   const filterOptions = getFilterOptions(selType);
+  const toggleFields = (event) => {
+    event.currentTarget.focus({ preventScroll: true });
+    // Keep incomplete URLs visible for the browser's validation message.
+    const bad = expanded && document.getElementById(bodyId)?.querySelector("input:invalid");
+    if (bad) return bad.reportValidity();
+    setExpanded(open => !open);
+  };
 
   const nameImageLabel = isAchievement(selType)
     ? "Badge / Graphics For Achievement"
@@ -140,13 +214,13 @@ export function GraphicsLinkRow({
     <div className={`rounded-xl overflow-hidden ${hasIssue ? "border-2 border-red-400 dark:border-red-500" : "border border-gray-200 dark:border-gray-700"}`}>
       {/* Header */}
       <div
-        className={`flex items-center gap-3 px-4 py-3 select-none ${hasIssue ? "bg-red-50 dark:bg-red-500/10" : "bg-gray-50 dark:bg-gray-800/60"}`}
+        className={`flex items-center gap-2 px-4 py-3 select-none ${hasIssue ? "bg-red-50 dark:bg-red-500/10" : "bg-gray-50 dark:bg-gray-800/60"}`}
 
       >
         <span className={`min-w-[22px] h-6 rounded-md text-[10px] font-bold flex items-center justify-center flex-shrink-0 ${hasIssue ? "bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400" : "bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400"}`}>
           {idx + 1}
         </span>
-        <span className="flex-1 text-sm font-medium text-gray-700 dark:text-gray-300 truncate">
+        <span className="min-w-0 flex-1 text-sm font-medium text-gray-700 dark:text-gray-300">
           {`Graphics Link ${idx + 1}`}
         </span>
         {hasIssue && (
@@ -155,28 +229,24 @@ export function GraphicsLinkRow({
             Graphics Problem
           </span>
         )}
-        {canShowPosition && item.position && (
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-              item.position === "left"
-                ? "bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400"
-                : "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400"
-            }`}
-          >
-            {item.position}
-          </span>
-        )}
         {item.Filter !== undefined && item.Filter !== "" && (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
             {filterOptions.find((opt) => opt.value === item.Filter)?.name ||
               item.Filter}
           </span>
         )}
-
+        <button type="button" onMouseDown={deferUrlBlur} onClick={toggleFields} disabled={busy}
+          aria-expanded={expanded} aria-controls={bodyId}
+          aria-label={`${expanded ? "Collapse" : "Expand"} Graphics Link ${idx + 1}`}
+          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-gray-600 hover:bg-gray-200 focus-visible:outline-violet-500 dark:text-gray-300 dark:hover:bg-gray-700">
+          <ChevronDown aria-hidden="true" className={`h-4 w-4 ${expanded ? "rotate-180" : ""}`} />
+        </button>
       </div>
+      {canShowPosition && <PlacementSwitch position={item.position} busy={busy}
+        onSelect={value => update("position", value)} />}
 
-      {/* Body */}
-        <div className="p-4">
+      {/* Keep upload inputs mounted so a collapse never resets their drafts or progress. */}
+        <div id={bodyId} hidden={!expanded} className="p-4">
           <div className="flex gap-4">
             {/* ── Left: form fields ── */}
             <div className={supportsReel ? "rb-workspace min-w-0 flex-1 space-y-4" : "flex-1 space-y-4 min-w-0"}>
@@ -240,17 +310,11 @@ export function GraphicsLinkRow({
               <div className={supportsReel ? "rb-media space-y-4" : "space-y-4"}
                 data-rankb-panel={supportsReel ? "square" : undefined} data-visible={!showReel}>
                 {supportsReel && <h3>Square <small>1080 × 1080</small></h3>}
-              {/* Suggestion Image — always shown */}
-              <div className="flex flex-col gap-1.5">
-                <FieldLabel>Suggestion Image URL</FieldLabel>
-                <ImageUploadInput onUploadStateChange={trackUpload}
-                  value={item.suggestionImage || ""}
-                  onChange={(v) => update("suggestionImage", v)}
-                  storagePath={`${storageBasePath}/suggestion`}
-                  provider={uploadProvider}
-                  placeholder="Paste URL or click ↑ to upload"
-                />
-              </div>
+              <GraphicShowcase label="Suggestion Image URL" onUploadStateChange={trackUpload}
+                value={item.suggestionImage || ""}
+                onChange={(v) => update("suggestionImage", v)}
+                storagePath={`${storageBasePath}/suggestion`} provider={uploadProvider}
+                placeholder="Paste URL or click ↑ to upload" />
 
               {/* Background Image (url) — always shown */}
               <div className="flex flex-col gap-1.5">
@@ -262,7 +326,7 @@ export function GraphicsLinkRow({
                   provider={uploadProvider}
                   placeholder="Paste URL or click ↑ to upload"
                 />
-                {item.suggestionImage?.trim() && (
+                {item.suggestionImage?.trim() && item.suggestionImage !== item.url && (
                   <button
                     type="button"
                     onClick={() => update("url", item.suggestionImage)}
@@ -320,13 +384,11 @@ export function GraphicsLinkRow({
               {supportsReel && (
                 <div data-visible={showReel} className="rb-media space-y-4" data-rankb-panel="reel">
                   <h3>Reel <small>1080 × 1920</small></h3>
-                  <div className="flex flex-col gap-1.5">
-                    <FieldLabel>Reel Showcase Image</FieldLabel>
-                    <ImageUploadInput onUploadStateChange={trackUpload} value={item.reelShowcaseUrl || ""}
-                      onChange={(v) => update("reelShowcaseUrl", v)}
-                      storagePath={`${storageBasePath}/suggestion`} provider={uploadProvider}
-                      placeholder="Optional 9:16 preview or URL" />
-                  </div>
+                  <GraphicShowcase label="Reel Showcase Image" onUploadStateChange={trackUpload}
+                    value={item.reelShowcaseUrl || ""}
+                    onChange={(v) => update("reelShowcaseUrl", v)}
+                    storagePath={`${storageBasePath}/suggestion`} provider={uploadProvider}
+                    placeholder="Optional 9:16 preview or URL" />
                   <div className="flex flex-col gap-1.5">
                     <FieldLabel>Reel Background Image</FieldLabel>
                     <ImageUploadInput onUploadStateChange={trackUpload} value={item.reelBackgroundUrl || ""}
@@ -502,27 +564,6 @@ export function GraphicsLinkRow({
                 />
               </div>
 
-              {/* Position — hidden for Festival + Achievements */}
-              {canShowPosition && (
-                <div className="flex flex-col gap-1.5">
-                  <FieldLabel>Image Placement</FieldLabel>
-                  <div className="relative">
-                    <SearchableSelect
-                      value={item.position || "left"}
-                      onChange={(e) => update("position", e.target.value)}
-                      className={selectCls}
-                    >
-                      {POSITION_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.name}
-                        </option>
-                      ))}
-                    </SearchableSelect>
-                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  </div>
-                </div>
-              )}
-
               {/* Filter — always shown, options change based on type */}
               <div className="flex flex-col gap-1.5">
                 <FieldLabel>
@@ -625,9 +666,28 @@ export function GraphicsLinksField({
     onChange(next);
   }, [onChange, usesEditor]);
 
+  // In the non-rank editor, image tiles need suggestionImage. When a background
+  // is entered on a link with no preview, reuse its URL without another upload.
+  // Only follow subsequent edits for previews generated in this editing session.
+  const autoPreviews = useRef(new Map());
   const handleFieldChange = useCallback((id, field, val) => {
-    changeRows(rows => rows.map(row => row._key === id ? {...row, [field]:val} : row));
-  }, [changeRows]);
+    const background = field === "url" && !GRAPHIC_SHOWCASE_UPLOADS &&
+      selType !== "Rank_Promotion" && selType !== "Rank_Promotion_B";
+    const previous = autoPreviews.current.get(id);
+    if (background) {
+      const source = legacyRows.current.find(row => row._key === id);
+      if (source && !source.Showcase_url && (!source.suggestionImage || source.suggestionImage === previous)) {
+        autoPreviews.current.set(id, val);
+      }
+    }
+    changeRows(rows => rows.map(row => {
+      if (row._key !== id) return row;
+      if (background && !row.Showcase_url && (!row.suggestionImage || row.suggestionImage === previous)) {
+        return { ...row, url: val, suggestionImage: val };
+      }
+      return { ...row, [field]: val };
+    }));
+  }, [changeRows, selType]);
   const handleAdd = () => {
     if (busy || !valid()) return;
     const next = {...emptyGraphicsLink(), position: selType === "Achievements" ? "right" : "left"};
@@ -635,7 +695,7 @@ export function GraphicsLinksField({
     choose(next._key);
     requestAnimationFrame(() => {
       show();
-      root.current?.querySelector('input[type=url]:not([hidden] *)')?.focus({preventScroll:true});
+      root.current?.querySelector('input[type=url]:enabled:not([hidden] *)')?.focus({preventScroll:true});
     });
   };
   useImperativeHandle(editorRef, () => ({ add:handleAdd, show, select }));

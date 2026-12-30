@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getAdminSession } from "../../Utils/adminSession";
 import { useActiveAdminTab } from "../../Context/AdminTabContext";
-import { companyReport, fold, byName, matchingPeople } from "./companyReport.mjs";
+import { companyReport, fold, byName, matchingPeople, percentOf, metricLabels as labels, maskedMobile } from "./companyReport.mjs";
 import CompanyReportExport from "./CompanyReportExport";
 import "./CompanyWiseData.css";
 
@@ -22,11 +22,7 @@ const paths = {
 };
 
 const fields = ["total", "created", "pending", "downloaded", "never"];
-const labels = {
-  total: ["Total users", "कुल यूज़र"], created: ["Profile created", "प्रोफाइल बनी"],
-  pending: ["No profile", "प्रोफाइल नहीं बनी"], downloaded: ["Downloaded", "डाउनलोड किया"],
-  never: ["Never downloaded", "कभी डाउनलोड नहीं किया"], invalid: ["Invalid date", "अमान्य तारीख"]
-};
+const cardsPerPage = 6;
 const colors = [
   ["#1e5bbd","#e7f0ff"], ["#018365","#daf5eb"], ["#b03e79","#fdeaf4"],
   ["#c65716","#ffeedf"], ["#7854b9","#efe9fd"], ["#477e1d","#e8f6dc"],
@@ -111,7 +107,7 @@ function People({group,initialMetric,tr,onClose,onExport}) {
     <div className="detail-head">
       <div className="line"><Logo group={group}/>
         <div><span className="cw-sub">{tr("BANNER USERS  ·  LAST DOWNLOAD IN IST","बैनर यूज़र  ·  आखिरी डाउनलोड (IST)")}</span><h2>{title}</h2></div>
-        <button className="cw-singleExport" onClick={onExport} aria-label={tr("Download report","रिपोर्ट डाउनलोड करें")}>
+        <button className="cw-singleExport" onClick={()=>onExport({metric,query,oldest})} aria-label={tr("Download report","रिपोर्ट डाउनलोड करें")}>
           <Icon name="downloaded"/><span>{tr("Download","डाउनलोड")}</span>
         </button>
         <button className="cw-close" onClick={onClose} aria-label={tr("Close users","यूज़र सूची बंद करें")}><Icon name="close"/></button>
@@ -119,7 +115,10 @@ function People({group,initialMetric,tr,onClose,onExport}) {
       <div className={"tabs"+(group.invalid?" cw-has-errors":"")}>{metrics.map(k=>
         <button className={k} key={k} aria-pressed={metric===k}
           onClick={()=>{setMetric(k);setQuery("");setOldest(false);reset()}}>
-          <span>{tr(...labels[k])}</span><b>{count(group[k])}</b>
+          <span>{tr(...labels[k])}</span>
+          <span className="cw-figures"><b>{count(group[k])}</b>
+            <small className="cw-percent">{percentOf(group[k],group.total)}</small>
+          </span>
         </button>)}</div>
       <div className="tools">
         <Search label={tr("Search name or last 4 digits","नाम या आखिरी 4 अंक")} value={query} change={q=>{setQuery(q);reset()}}/>
@@ -135,7 +134,7 @@ function People({group,initialMetric,tr,onClose,onExport}) {
         <tbody>{rows.slice(page*6,page*6+6).map((r,i)=>
           <tr key={i}>
             <td><div className="person"><span className="pfp">{initials(r.name)}</span><span><b>{r.name}</b>
-              <small>{r.suffix?"+91 •••••• "+r.suffix:"—"}</small></span></div></td>
+              <small>{maskedMobile(r)}</small></span></div></td>
             <td className="co">{r.source?r.company:tr("Company not recorded","कंपनी दर्ज नहीं")}
               {r.source==="Plan" && <small> · {tr("Plan","प्लान")}</small>}</td>
             <td><span className={"badge "+(r.profile?"yes":"no")}><Icon name={r.profile?"check":"pending"} size={14}/>
@@ -148,6 +147,37 @@ function People({group,initialMetric,tr,onClose,onExport}) {
   </dialog>;
 }
 
+function CompanyCard({group,serial,open,tr}) {
+  const {name,total,last} = group;
+  const [color,background] = colors[(group.rank-1)%colors.length];
+  return <article className="cw-card" aria-label={name}>
+    <button type="button" className="cw-card-head total" onClick={()=>open(group)}>
+      <span className="cw-serial" style={{color,background}}>#{String(serial).padStart(2,"0")}</span>
+      <strong className="cw-name">{name}</strong>
+      <span className="cw-card-total">
+        <span>{tr(...labels.total)}</span>
+        <span className="cw-figures"><b>{count(total)}</b><small className="cw-percent">{percentOf(total,total)}</small></span>
+      </span>
+      <Icon name="right" size={18}/>
+    </button>
+    <div className="cw-metrics">
+      {fields.slice(1).map(k=>{
+        const pct=percentOf(group[k],total);
+        return <button type="button" key={k} className={"cw-metric "+k} onClick={()=>open(group,k)}
+          aria-label={[name,tr(...labels[k]),count(group[k]),pct].join(" · ")}>
+          <span>{tr(...labels[k])}</span>
+          <span className="cw-figures"><b>{count(group[k])}</b><small className="cw-percent">{pct}</small></span>
+          <span className="cw-track" aria-hidden="true"><i style={{width:pct}}/></span>
+        </button>;
+      })}
+    </div>
+    <button type="button" className="cw-latest" onClick={()=>open(group,"downloaded")}>
+      <Icon name="clock" size={14}/><span>{tr("Last download","आखिरी डाउनलोड")} · IST</span>
+      <Stamp tr={tr} value={last} invalid={group.invalid>0}/>
+    </button>
+  </article>;
+}
+
 function Companies({report,open,tr}) {
   const [query,setQuery] = useState("");
   const [sort,setSort] = useState("total");
@@ -158,14 +188,16 @@ function Companies({report,open,tr}) {
     return report.companies.filter(g=>fold(g.name).includes(term)).sort((a,b)=>
       sort==="name"?byName.compare(a.name,b.name):b[sort]-a[sort]||a.rank-b.rank);
   },[query,report,sort]);
-  const lastLabel=tr("Last download","आखिरी डाउनलोड");
+  const offset=page*cardsPerPage;
   return <section className="panel">
     <div ref={bar} className="bar">
-      <h2>{tr("Companies","कंपनियाँ")} <span className="count">{count(groups.length)}</span>
+      <div><h2>{tr("Companies","कंपनियाँ")} <span className="count">{count(groups.length)}</span>
         {report.unknown.total>0 && <button className="unassigned" onClick={()=>open(report.unknown)}>
           {count(report.unknown.total)} {tr("without company","की कंपनी दर्ज नहीं")}
         </button>}
       </h2>
+        <p className="cw-base">{tr("Each percentage is based on that company’s total users.","हर प्रतिशत उस कंपनी के कुल यूज़र के आधार पर है।")}</p>
+      </div>
       <div className="toolbar">
         <Search label={tr("Search company","कंपनी खोजें")} value={query} change={q=>{setQuery(q);setPage(0)}}/>
         <label className="order"><span className="cw-orderIcon"><Icon name="order"/></span>
@@ -178,27 +210,13 @@ function Companies({report,open,tr}) {
         </label>
       </div>
     </div>
-    {groups.length ? <table className="matrix">
-      <thead><tr><th>#</th><th>{tr("Company","कंपनी")}</th>
-        {fields.map(k=><th key={k}>{tr(...labels[k])}{sort===k&&<em> ↓</em>}</th>)}
-        <th>{lastLabel} <small>IST</small></th><th aria-label={tr("Open","खोलें")}/></tr></thead>
-      <tbody>{groups.slice(page*5,page*5+5).map((g,i)=>
-        <tr key={g.key} onClick={e=>{if(!e.target.closest("button"))open(g)}}>
-          <td className="rank">{page*5+i+1}</td>
-          <td className="company"><button onClick={()=>open(g)}><Logo group={g}/><span>{g.name}</span></button></td>
-          {fields.map(k=><td className={"val "+k} key={k}>
-            <button aria-label={g.name+" · "+tr(...labels[k])+" · "+count(g[k])} onClick={()=>open(g,k)}>
-              <small>{tr(...labels[k])}</small><strong>{count(g[k])}</strong>
-              {k==="total" && <span className="track"><i style={{width:100*g.total/report.companies[0].total+"%"}}/></span>}
-            </button>
-          </td>)}
-          <td className="latest"><button onClick={()=>open(g,"downloaded")} aria-label={g.name+" · "+lastLabel}>
-            <span>{lastLabel} · IST</span><Stamp tr={tr} value={g.last}/></button></td>
-          <td className="end"><Icon name="right" size={18}/></td>
-        </tr>)}</tbody>
-    </table> : <div className="empty">{tr("No matching company","ऐसी कोई कंपनी नहीं मिली")}</div>}
-    <Pager total={groups.length} size={5} page={page} tr={tr}
-      change={n=>{setPage(n);if(window.innerWidth<880)bar.current.scrollIntoView({block:"start"})}}/>
+    {groups.length ? <div className="cw-cards">
+      {groups.slice(offset,offset+cardsPerPage).map((group,i)=>
+        <CompanyCard key={group.key} group={group} serial={offset+i+1} open={open} tr={tr}/>
+      )}
+    </div> : <div className="empty">{tr("No matching company","ऐसी कोई कंपनी नहीं मिली")}</div>}
+    <Pager total={groups.length} size={cardsPerPage} page={page} tr={tr}
+      change={n=>{setPage(n);if(bar.current.getBoundingClientRect().top<0)bar.current.scrollIntoView({block:"start"})}}/>
   </section>;
 }
 
@@ -217,7 +235,7 @@ function Report({users,profiles,plans,onClose}) {
   const tr=locale(hindi), all=report.all;
   const getGroup = key => key==="all" ? all : key==="unknown" ? report.unknown : report.companies.find(g=>g.key===key);
   const active = detail && getGroup(detail.key);
-  const exporting = file && getGroup(file);
+  const exporting = file && getGroup(file.key);
   const heading=tr("Company-wise Data","कंपनी वाइज डेटा");
   const open=(group,metric="total")=>setDetail({key:group.key,metric});
   return createPortal(<>
@@ -240,13 +258,13 @@ function Report({users,profiles,plans,onClose}) {
           <div><div className="over"><Icon name="image"/>{tr("BANNER REPORT","बैनर रिपोर्ट")}</div><h1>{heading}</h1></div>
           <div className="hero-actions">
             <button className="primary cw-all" onClick={()=>open(all)}>{tr("View all users","सभी यूज़र देखें")}<Icon name="arrow"/></button>
-            <button className="primary" onClick={()=>setFile(all.key)}><Icon name="downloaded"/>{tr("Download report","रिपोर्ट डाउनलोड करें")}</button>
+            <button className="primary" onClick={()=>setFile({key:all.key})}><Icon name="downloaded"/>{tr("Download report","रिपोर्ट डाउनलोड करें")}</button>
           </div>
         </div>
         <section className="summary" aria-label={tr("User totals","यूज़र सारांश")}>
           {fields.map((k,i)=><button key={k} className={"stat "+k} onClick={()=>open(all,k)}>
             <span className="stat-label"><span className="symbol"><Icon name={i?k:"users"} size={19}/></span>{tr(...labels[k])}</span>
-            <span className="number"><b>{count(all[k])}</b>{i>0&&<span>{(all.total?all[k]*100/all.total:0).toFixed(1)}%</span>}</span>
+            <span className="number"><b>{count(all[k])}</b><span>{percentOf(all[k],all.total)}</span></span>
             <span className="foot">{i?tr("of all users","कुल यूज़र्स में से"):tr("Registered accounts","रजिस्टर्ड अकाउंट")}</span>
             <Icon name="upRight" size={16}/>
           </button>)}
@@ -262,9 +280,9 @@ function Report({users,profiles,plans,onClose}) {
           </button>}
         </div>
       </main>
-      {active && <People group={active} initialMetric={detail.metric} tr={tr} onClose={()=>setDetail(null)} onExport={()=>setFile(active.key)}/>}
+      {active && <People group={active} initialMetric={detail.metric} tr={tr} onClose={()=>setDetail(null)} onExport={filters=>setFile({key:active.key,...filters})}/>}
     </dialog>
-    {exporting && <CompanyReportExport report={report} initialGroup={exporting} hindi={hindi} onClose={()=>setFile(null)}/>}
+    {exporting && <CompanyReportExport report={report} initialGroup={exporting} selection={file} hindi={hindi} onClose={()=>setFile(null)}/>}
   </>,document.body);
 }
 
