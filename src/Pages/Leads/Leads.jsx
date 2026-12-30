@@ -1,14 +1,7 @@
-import LeadDownloads from "./LeadDownloads";
-import { inactive, cutoff } from "./leadDownloads.mjs";
-import QuickLead from "./QuickLead";
-import { reportRows } from "../../Utils/reportDirectory";
-import { reportWindow } from "../../Utils/scaleReads.mjs";
+import CompanyWiseData from "./CompanyWiseData";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
-import { Fragment, useState, useCallback, useMemo } from "react";
-import { getAdminSession } from "../../Utils/adminSession";
-import { adminReadCache } from "../../Utils/adminReadCache";
-import DeleteLeadUsers from "./DeleteLeadUsers";
-import { collection, getDocs, doc, setDoc } from "firebase/firestore";
+import { useState, useCallback, useMemo } from "react";
+import { collection, getDocs, doc, setDoc, updateDoc, getDoc } from "firebase/firestore";
 import { db, functions } from "../../../Firebase";
 import { httpsCallable } from "firebase/functions";
 import * as XLSX from "xlsx";
@@ -364,7 +357,7 @@ export default function Leads() {
   const [filterDownloadTo,   setFilterDownloadTo]   = useState("");
   const [search,         setSearch]         = useState("");
   const [page,           setPage]           = useState(1);
-  const pageSize = 5;
+  const [pageSize,       setPageSize]       = useState(20);
   const [revealedPasswords, setRevealedPasswords] = useState(() => new Set());
   const [selectedLead,   setSelectedLead]   = useState(null);
   const [statFilter,     setStatFilter]     = useState("all");
@@ -380,24 +373,21 @@ export default function Leads() {
   const [assigning,        setAssigning]         = useState(false);
   const [assignResult,     setAssignResult]      = useState(null);
 
-  const admin = getAdminSession();
-  const canDeleteUsers = admin?.role === "Master Admin" && admin.actorType === "owner";
-  const [deleteSelection, setDeleteSelection] = useState(null);
-  const [includePlanOnly, setIncludePlanOnly] = useState(false);
-
-  const fetchAll = useCallback(async (force = true) => {
-    setSelectedUserIds(new Set());
-    setRevealedPasswords(new Set());
+  const fetchAll = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const [people, companies, plans, notes] = await Promise.all([
-        reportRows("LEAD_USERS"), reportRows("MLMPROFILES", force),
-        reportRows("SUBSCRIPTION", force), reportRows("LEADMANAGEMENT"),
+      const [uSnap, pSnap, sSnap, lSnap] = await Promise.all([
+        getDocs(collection(db, COLLECTIONS.USERS)),
+        getDocs(collection(db, COLLECTIONS.MLMPROFILES)),
+        getDocs(collection(db, COLLECTIONS.SUBSCRIPTION)),
+        getDocs(collection(db, COLLECTIONS.LEADMANAGEMENT)),
       ]);
-      setUsers(people);
-      setProfiles(companies);
-      setSubs(plans);
-      setLeadMgmt(Object.fromEntries(notes.map(row => [row._id, row])));
+      setUsers(uSnap.docs.map(d => ({ _id: d.id, ...d.data() })));
+      setProfiles(pSnap.docs.map(d => ({ _id: d.id, ...d.data() })));
+      setSubs(sSnap.docs.map(d => ({ _id: d.id, ...d.data() })));
+      const lm = {};
+      lSnap.docs.forEach(d => { lm[d.id] = d.data(); });
+      setLeadMgmt(lm);
       setFetched(true);
     } catch (e) {
       setError("Failed to load data: " + e.message);
@@ -420,7 +410,7 @@ export default function Leads() {
   }, []);
 
   // ── Build leads ──────────────────────────────────────────
-  const { leads, planOnlyCount } = useMemo(() => {
+  const leads = useMemo(() => {
     const profileMap = {};
     profiles.forEach(p => {
       const m = String(p.mobile || p.mobileNo || "").trim();
@@ -526,19 +516,12 @@ export default function Leads() {
       .filter(Boolean);
 
     const extraMobiles = new Set([...Object.keys(subsMap), ...Object.keys(profileMap)]);
-    let planOnlyCount = 0;
     extraMobiles.forEach(mobile => {
-      if (seenMobiles.has(mobile)) return;
-      // A retained subscription alone must not look like a registered user.
-      if (!profileMap[mobile]) {
-        planOnlyCount++;
-        if (!includePlanOnly) return;
-      }
-      list.push(buildRow(mobile, {}));
+      if (!seenMobiles.has(mobile)) list.push(buildRow(mobile, {}));
     });
 
-    return { leads: list, planOnlyCount };
-  }, [users, profiles, subs, leadMgmt, includePlanOnly]);
+    return list;
+  }, [users, profiles, subs, leadMgmt]);
 
   // ── Unique companies for filter ──────────────────────────
   const companyOptions = useMemo(() => {
@@ -679,10 +662,7 @@ export default function Leads() {
     if (filterCoupon === "none") rows = rows.filter(l => !l.couponCodes?.length);
     else if (filterCoupon !== "all") rows = rows.filter(l => l.couponCodes?.includes(filterCoupon));
 
-    if (filterDownload === "inactive7") {
-      const boundary = cutoff(Date.now());
-      rows = rows.filter(l => l._userId && inactive(l.lastDownloadAt, boundary));
-    } else if (filterDownload === "downloaded") rows = rows.filter(isLastDownloadInRange);
+    if (filterDownload === "downloaded") rows = rows.filter(isLastDownloadInRange);
     else if (filterDownload === "notDownloaded") rows = rows.filter(l => !isLastDownloadInRange(l));
     else if (filterDownload === "never") rows = rows.filter(l => !toDownloadDate(l.lastDownloadAt));
 
@@ -718,7 +698,7 @@ export default function Leads() {
     setFilterType("all"); setFilterPlan("all"); setFilterExpiry("all");
     setFilterStatus("all"); setFilterCompany("all"); setFilterCoupon("all"); setFilterDateFrom(""); setFilterDateTo("");
     setFilterDownload("all"); setFilterDownloadFrom(""); setFilterDownloadTo("");
-    setSearch(""); setStatFilter("all"); setIncludePlanOnly(false); setPage(1);
+    setSearch(""); setStatFilter("all"); setPage(1);
   };
 
   const handleLeadSave = (mobile, updates) => {
@@ -747,35 +727,6 @@ export default function Leads() {
   };
 
   const clearSelection = () => setSelectedUserIds(new Set());
-
-  const reviewDeletion = () => {
-    const onPage = new Set(pageSlice.map(row => row._userId));
-    const selection = leads.filter(row => selectedUserIds.has(row._userId))
-      .map(row => ({ id: row._userId, mobile: row.mobile, name: row.name,
-        onPage: onPage.has(row._userId), hasActiveSub: row.hasActiveSub }));
-    if (!canDeleteUsers || selection.length !== selectedUserIds.size) return;
-    setDeleteSelection(selection);
-  };
-
-  const removeDeleted = (deleted) => {
-    if (!deleted.length) return;
-    const ids = new Set(deleted.map(row => row.id));
-    const mobiles = new Set(deleted.map(row => row.mobile));
-    // Update only confirmed deletions, avoiding another four collection scans.
-    setUsers(prev => prev.filter(user => !ids.has(user._id)));
-    setProfiles(prev => prev.filter(p => !mobiles.has(String(p.mobile || p.mobileNo || "").trim())));
-    setLeadMgmt(prev => {
-      const next = { ...prev };
-      mobiles.forEach(mobile => { delete next[mobile]; });
-      return next;
-    });
-    setSelectedUserIds(prev => new Set([...prev].filter(id => !ids.has(id))));
-    setRevealedPasswords(new Set());
-    setExpandedRow(null);
-    setPage(1);
-    adminReadCache.clear();
-    reportWindow.reset();
-  };
 
   const togglePassword = (lead) => {
     const key = lead._userId || lead.mobile;
@@ -846,7 +797,7 @@ export default function Leads() {
     a.click(); URL.revokeObjectURL(a.href);
   };
 
-  const hasActiveFilters = includePlanOnly || filterType !== "all" || filterPlan !== "all" || filterExpiry !== "all" ||
+  const hasActiveFilters = filterType !== "all" || filterPlan !== "all" || filterExpiry !== "all" ||
     filterStatus !== "all" || filterCompany !== "all" || filterCoupon !== "all" || filterDownload !== "all" ||
     filterDateFrom || filterDateTo || filterDownloadFrom || filterDownloadTo || search || statFilter !== "all";
 
@@ -854,12 +805,10 @@ export default function Leads() {
   const allPageEligibleSelected = pageEligibleCount > 0 && pageSlice.filter(isAssignable).every(l => selectedUserIds.has(l._userId));
 
   if (!fetched && !loading && !error) return (
-    <div className="flex flex-col items-center justify-center py-6 gap-4 px-4 max-w-5xl mx-auto text-center">
+    <div className="flex flex-col items-center justify-center py-24 gap-5 px-6 text-center">
       <h2 className="text-xl font-bold text-gray-800">User Leads</h2>
-      <QuickLead />
-      <LeadDownloads />
-      <p className="text-sm text-gray-500 max-w-lg">Open the full list for filters, exports and bulk actions.</p>
-      <button onClick={() => fetchAll(false)} className="rounded-xl bg-violet-600 px-6 py-3 text-white font-semibold hover:bg-violet-700">Load full leads report</button>
+      <p className="text-sm text-gray-500 max-w-lg">Leads data is not loaded automatically to avoid large Firestore reads. Fetch only when you need it.</p>
+      <button onClick={fetchAll} className="rounded-xl bg-violet-600 px-6 py-3 text-white font-semibold hover:bg-violet-700">Fetch User Leads</button>
     </div>
   );
   if (loading) return (
@@ -878,10 +827,6 @@ export default function Leads() {
   return (
     <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-5">
       {/* Modals */}
-      {deleteSelection && canDeleteUsers && (
-        <DeleteLeadUsers selection={deleteSelection} onClose={() => setDeleteSelection(null)}
-          onDeleted={removeDeleted} />
-      )}
       {showAssignModal && (
         <AssignMteamModal
           mteamList={mteamList}
@@ -906,6 +851,7 @@ export default function Leads() {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <CompanyWiseData users={users} profiles={profiles} plans={subs} />
           <button onClick={fetchAll} className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 text-gray-600 text-sm font-medium hover:bg-gray-50 transition-colors">
             <IcoRefresh /> Refresh
           </button>
@@ -1196,12 +1142,11 @@ export default function Leads() {
           {/* Last Download activity filter */}
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Last Download</label>
-            <SearchableSelect value={filterDownload} onChange={e => { setFilterDownload(e.target.value); if(e.target.value==="inactive7"){setFilterDownloadFrom("");setFilterDownloadTo("");setSelectedUserIds(new Set());} setPage(1); }}
+            <SearchableSelect value={filterDownload} onChange={e => { setFilterDownload(e.target.value); setPage(1); }}
               className="text-sm border border-gray-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-violet-400">
               <option value="all">All Users</option>
               <option value="downloaded">Downloaded in Range</option>
               <option value="notDownloaded">Not Downloaded in Range</option>
-              <option value="inactive7">No downloads in last 7 days</option>
               <option value="never">Never Downloaded</option>
             </SearchableSelect>
           </div>
@@ -1215,13 +1160,6 @@ export default function Leads() {
             className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400" />
         </div>
 
-        {planOnlyCount > 0 && (
-          <label className="inline-flex items-center gap-2 text-xs text-gray-600">
-            <input type="checkbox" checked={includePlanOnly} className="accent-violet-600"
-              onChange={e => { setIncludePlanOnly(e.target.checked); setPage(1); }} />
-            Include plan history without a user or profile ({planOnlyCount})
-          </label>
-        )}
         <p className="text-xs text-gray-400">
           Showing <span className="font-semibold text-gray-600">{filtered.length}</span> of <span className="font-semibold text-gray-600">{leads.length}</span> users
         </p>
@@ -1229,30 +1167,22 @@ export default function Leads() {
 
       {/* Batch action bar */}
       {selectedUserIds.size > 0 && (
-        <div className="bg-violet-600 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg shadow-violet-500/25">
+        <div className="bg-violet-600 rounded-2xl px-5 py-3 flex items-center justify-between gap-3 shadow-lg shadow-violet-500/25">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-white font-bold text-sm">
               {selectedUserIds.size}
             </div>
             <p className="text-white font-semibold text-sm">
               {selectedUserIds.size} user{selectedUserIds.size !== 1 ? "s" : ""} selected
-              {canDeleteUsers && selectedUserIds.size > 100 && (
-                <span className="block text-white font-normal text-xs">Select up to 100 users for deletion.</span>
-              )}
+              <span className="text-white/70 font-normal ml-1">(selected leads can be assigned or reassigned)</span>
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={openAssignModal}
+          <div className="flex items-center gap-2">
+            <button onClick={openAssignModal}
               className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-violet-700 text-sm font-bold hover:bg-violet-50 transition-colors">
               <IcoLink /> Assign to Marketing Member
             </button>
-            {canDeleteUsers && (
-              <button type="button" onClick={reviewDeletion} disabled={selectedUserIds.size > 100}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-red-700 text-sm font-bold hover:bg-red-50 disabled:opacity-60 disabled:cursor-not-allowed">
-                <Ico d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /> Delete selected
-              </button>
-            )}
-            <button type="button" aria-label="Clear selection" onClick={clearSelection}
+            <button onClick={clearSelection}
               className="w-8 h-8 flex items-center justify-center rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors">
               <IcoClose />
             </button>
@@ -1269,8 +1199,6 @@ export default function Leads() {
                 <th className="px-3 py-3 text-left">
                   <div className="flex items-center gap-1">
                     <input type="checkbox"
-                      ref={el => { if (el) el.indeterminate = !allPageEligibleSelected && pageSlice.some(l => selectedUserIds.has(l._userId)); }}
-                      aria-label="Select all users on this page"
                       checked={allPageEligibleSelected}
                       onChange={selectAllOnPage}
                       disabled={pageEligibleCount === 0}
@@ -1296,14 +1224,13 @@ export default function Leads() {
                   const passwordKey = lead._userId || lead.mobile;
                   const isPasswordRevealed = revealedPasswords.has(passwordKey);
                   return (
-                    <Fragment key={lead._userId || "history-" + lead.mobile}>
-                      <tr className={`hover:bg-gray-50/80 transition-colors ${isExpanded ? "bg-violet-50/30" : ""} ${isChecked ? "bg-violet-50/50" : ""}`}>
+                    <>
+                      <tr key={lead.mobile} className={`hover:bg-gray-50/80 transition-colors ${isExpanded ? "bg-violet-50/30" : ""} ${isChecked ? "bg-violet-50/50" : ""}`}>
                         {/* Checkbox */}
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-1.5">
                             {eligible ? (
                               <input type="checkbox"
-                                aria-label={"Select " + lead.mobile}
                                 checked={isChecked}
                                 onChange={() => toggleSelect(lead._userId)}
                                 className="w-3.5 h-3.5 rounded accent-violet-600 cursor-pointer" />
@@ -1315,7 +1242,6 @@ export default function Leads() {
                         </td>
                         <td className="px-3 py-3">
                           <div className="font-semibold text-gray-800 whitespace-nowrap">{lead.name}</div>
-                          {!lead._userId && !lead.hasProfile && <div className="text-xs text-amber-700">Plan history only</div>}
                           {lead.companyName !== "—" && <div className="text-[10px] text-gray-400">{lead.companyName}</div>}
                         </td>
                         <td className="px-3 py-3 text-xs text-gray-600 whitespace-nowrap">{fmt(lead.joinDate)}</td>
@@ -1424,7 +1350,7 @@ export default function Leads() {
                           </td>
                         </tr>
                       )}
-                    </Fragment>
+                    </>
                   );
                 })}
             </tbody>
@@ -1436,7 +1362,12 @@ export default function Leads() {
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3 border-t border-gray-100">
             <div className="flex items-center gap-2">
               <span className="text-xs text-gray-400">Rows per page:</span>
-              <span className="text-xs font-semibold text-violet-600">5</span>
+              {[10, 20, 50, 100].map(n => (
+                <button key={n} onClick={() => { setPageSize(n); setPage(1); }}
+                  className={`px-2 py-0.5 rounded text-xs font-semibold border transition-colors ${pageSize === n ? "bg-violet-600 border-violet-600 text-white" : "border-gray-200 text-gray-500 hover:bg-gray-50"}`}>
+                  {n}
+                </button>
+              ))}
             </div>
             <p className="text-xs text-gray-400">
               {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} of {filtered.length}
