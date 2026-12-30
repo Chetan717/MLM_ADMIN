@@ -1,7 +1,8 @@
-import { BrowseRecords } from "../../components/DocumentPages";
+import { RetainedAdminPanels } from "../../components/RetainedAdminViews.jsx";
+import { useActiveAdminTab } from "../../Context/AdminTabContext.js";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
-import { useState, useCallback, useMemo, useEffect } from "react";
-import { useNavigate } from "react-router";
+import { lazy, Suspense, useState, useCallback, useMemo, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { httpsCallable } from "firebase/functions";
 import { doc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { auth, db, functions } from "../../../Firebase";
@@ -82,7 +83,38 @@ function CountCard({ label, count, color }) {
   );
 }
 
+// Reuse the existing paginated browser where installed. Older Admin builds
+// retain their manual load action and do not fetch the entire catalog on mount.
+const optionalBrowser = import.meta.glob("../../components/DocumentPages.{jsx,js}", {
+  eager: true, import: "BrowseRecords",
+});
+const BrowseRecords = optionalBrowser["../../components/DocumentPages.jsx"]
+  ?? optionalBrowser["../../components/DocumentPages.js"];
+const BulkUpload = lazy(() => import("./Bulk/BulkUpload.jsx"));
+
 export default function TemplateHome() {
+  const { search } = useLocation();
+  const active = useActiveAdminTab();
+  const showBulk = new URLSearchParams(search).get("bulk") === "1";
+
+  // Retain the current list and filters. A direct upload URL does not load
+  // the list. Leaving the upload screen unmounts it and runs its cleanup.
+  return (
+    <>
+      <RetainedAdminPanels
+        activeId={showBulk ? "bulk" : "list"}
+        panels={[{ id: "list", element: <TemplateList /> }]}
+      />
+      {active && showBulk && (
+        <Suspense fallback={<p className="p-6" role="status">Loading bulk upload…</p>}>
+          <BulkUpload />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+function TemplateList() {
   const navigate = useNavigate();
   const admin    = getAdminUser();
   const initialFilters = useMemo(() => readStoredFilters(), []);
@@ -385,7 +417,7 @@ export default function TemplateHome() {
           <p className="text-sm text-gray-400 mt-0.5">Manage MLM & General templates</p>
         </div>
 
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap sm:flex-1 sm:justify-end [&_button]:px-3">
           <button
             onClick={handleRefresh}
             disabled={loading}
@@ -436,13 +468,22 @@ export default function TemplateHome() {
                 </svg>
                 Copy to All Companies
               </button>
-              <button
-                onClick={() => navigate("/templates/add")}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20"
-              >
-                <CirclePlus className="w-4 h-4" />
-                Add Template
-              </button>
+              <div data-mlmlive-template-actions="" className="flex flex-wrap items-center gap-2 sm:justify-end">
+                <button type="button"
+                  onClick={() => navigate("/templates?bulk=1")}
+                  className="inline-flex items-center justify-center gap-2 whitespace-nowrap px-4 py-2 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 dark:bg-violet-500/10 dark:border-violet-500/40 dark:text-violet-300 text-sm font-semibold transition-colors"
+                >
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" /></svg>
+                  Bulk Upload
+                </button>
+                <button
+                  onClick={() => navigate("/templates/add")}
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold transition-colors shadow-lg shadow-violet-500/20"
+                >
+                  <CirclePlus className="w-4 h-4" />
+                  Add Template
+                </button>
+              </div>
             </>
           )}
         </div>
@@ -463,7 +504,19 @@ export default function TemplateHome() {
         </div>
       )}
 
-      {!loading && !fetched && !error && <>
+      {!loading && !fetched && !error && !BrowseRecords && (
+        <div className="flex flex-col items-center justify-center py-24 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-violet-50 dark:bg-violet-500/10 flex items-center justify-center mb-4">
+            <Folder className="w-8 h-8 text-violet-400" />
+          </div>
+          <h3 className="text-base font-semibold text-gray-700 dark:text-gray-300 mb-1">No data loaded yet</h3>
+          <p className="text-sm text-gray-400 max-w-xs">
+            Click <span className="font-semibold text-violet-500">Load full list</span> to load templates from Firestore.
+          </p>
+        </div>
+      )}
+
+      {!loading && !fetched && !error && BrowseRecords && <>
         <BrowseRecords mode="templates" heading="Browse templates"
           onEdit={canOperation ? id=>navigate("/templates/edit/"+id) : undefined} />
         <p className="text-sm text-gray-500">Load the full list for company filters, quality checks, sorting, bulk actions and export.</p>
