@@ -19,6 +19,7 @@ import {
   isRankPromotionType,
 } from "./Constant";
 import { getGraphicsStableKey } from "./qualityUtils";
+import { groupRankGraphics, rankMediaLabel } from "./rankGraphicGroups.js";
 
 // ── Style constants ───────────────────────────────────────────────────────────
 export const selectCls =
@@ -167,6 +168,7 @@ export function GraphicsLinkRow({
   busy,
   selType,
   hasIssue,
+  pairedMedia,
   storageBasePath = "templates",
   uploadProvider = "firebase",
 }) {
@@ -226,7 +228,7 @@ export function GraphicsLinkRow({
           {idx + 1}
         </span>
         <span className="min-w-0 flex-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-          {`Graphics Link ${idx + 1}`}
+          {rankMediaLabel(item, selType) || `Graphics Link ${idx + 1}`}
         </span>
         {hasIssue && (
           <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400 text-[10px] font-bold flex-shrink-0">
@@ -323,7 +325,7 @@ export function GraphicsLinkRow({
 
               {/* Background Image (url) — always shown */}
               <div className="flex flex-col gap-1.5">
-                <FieldLabel required>Background Image URL</FieldLabel>
+                <FieldLabel required>{pairedMedia === "Video" ? "Video poster image" : "Background Image URL"}</FieldLabel>
                 {canShowRankNameImage && <ZipFileHint name="Background.webp" />}
                 <ImageUploadInput onUploadStateChange={trackUpload}
                   value={item.url || ""}
@@ -349,8 +351,8 @@ export function GraphicsLinkRow({
                 )}
               </div>
 
-              {/* Background Video URL — always shown, max 18s */}
-              <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-sky-50/50 dark:bg-sky-500/5 border border-sky-100 dark:border-sky-500/20">
+              {/* For a paired design the movie belongs to the Video entry. */}
+              {pairedMedia !== "Image" && <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-sky-50/50 dark:bg-sky-500/5 border border-sky-100 dark:border-sky-500/20">
                 <FieldLabel>Background Video URL</FieldLabel>
                 {canShowRankNameImage && <ZipFileHint name="Background.mp4" />}
                 <VideoUploadInput onUploadStateChange={trackUpload}
@@ -360,7 +362,7 @@ export function GraphicsLinkRow({
                   provider={uploadProvider}
                   placeholder="Paste video URL or click ↑ to upload (max 18s)"
                 />
-              </div>
+              </div>}
               {isRankB && <>
                   <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/20">
                     <FieldLabel>Profile Mute Footer Image</FieldLabel>
@@ -383,21 +385,21 @@ export function GraphicsLinkRow({
                 <div data-visible={showReel} className="rb-media space-y-4" data-rankb-panel="reel">
                   <h3>Reel <small>1080 × 1920</small></h3>
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel>Reel Background Image</FieldLabel>
+                    <FieldLabel>{pairedMedia === "Video" ? "Reel video poster image" : "Reel Background Image"}</FieldLabel>
                     <ZipFileHint name="ReelBackground.webp" />
                     <ImageUploadInput onUploadStateChange={trackUpload} value={item.reelBackgroundUrl || ""}
                       onChange={(v) => update("reelBackgroundUrl", v)}
                       storagePath={`${storageBasePath}/graphics`} provider={uploadProvider}
                       placeholder="Upload a 9:16 background or paste its URL" />
                   </div>
-                  <div className="flex flex-col gap-1.5">
+                  {(pairedMedia !== "Image" || item.reelBackgroundVideoUrl) && <div className="flex flex-col gap-1.5">
                     <FieldLabel>Reel Background Video</FieldLabel>
                     <ZipFileHint name="ReelBackground.mp4" />
                     <VideoUploadInput onUploadStateChange={trackUpload} value={item.reelBackgroundVideoUrl || ""}
                       onChange={(v) => update("reelBackgroundVideoUrl", v)}
                       storagePath={`${storageBasePath}/graphics-videos`} provider={uploadProvider}
                       placeholder="Upload a 9:16 video or paste its URL (max 18s)" />
-                  </div>
+                  </div>}
                   <p className="text-xs text-gray-500 dark:text-gray-400">
                     {isRankB ? "Include the footer in the background." : "Use a plain 9:16 background. The rank, income badge, trip and footer come from this Square design."} Use the same achiever side as Square.{" "}
                     {item.reelBackgroundUrl?.trim() || item.reelBackgroundVideoUrl?.trim()
@@ -608,7 +610,7 @@ export function GraphicsLinkRow({
                 className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-500 hover:bg-red-600 text-white text-sm font-semibold transition-colors"
               >
                 <TrashBin className="w-4 h-4" />
-                Confirm Delete This Entry
+                {pairedMedia ? `Delete ${pairedMedia} entry only` : "Confirm Delete This Entry"}
               </button>
               {DeleteAuthModal}
               {BlockedToast}
@@ -625,9 +627,15 @@ export function GraphicsLinksField({
 }) {
   const root = useRef(null);
   const [key, choose] = useState(null);
-  const index = Math.max(0, items.findIndex(row => row._key === key));
+  const groups = groupRankGraphics(items, selType);
+  const selected = items.findIndex(row => row._key === key);
+  const index = selected >= 0 ? selected : (groups[0]?.primary ?? 0);
   const active = items[index];
-  const first = Math.floor(index / 5) * 5;
+  const current = groups.findIndex(group => group.indices.includes(index));
+  const group = groups[current];
+  const paired = group?.indices.length === 2;
+  const videoSelected = group?.video === index;
+  const first = Math.floor(current / 5) * 5;
   const issue = (item, idx) => issueKeySet?.has(getGraphicsStableKey(item, idx));
   const show = () => root.current?.scrollIntoView({block: "start"});
   const valid = () => {
@@ -640,6 +648,13 @@ export function GraphicsLinksField({
     if (!valid()) return;
     if (items[i]) choose(items[i]._key);
     requestAnimationFrame(show);
+  };
+  // External validation selects by source number. Only strip navigation
+  // uses design numbers and follows the currently selected media.
+  const selectDesign = n => {
+    const target = groups[n];
+    if (!target || busy) return;
+    select(videoSelected && target.video >= 0 ? target.video : target.primary);
   };
   // TemplateTools.change applies a recipe to the latest form state. Earlier
   // forms bind setField("GraphicsLink") directly and accept a concrete array.
@@ -672,6 +687,9 @@ export function GraphicsLinksField({
     }
     changeRows(rows => rows.map(row => {
       if (row._key !== id) return row;
+      if (field === "url" && rankMediaLabel(row, selType) && row.url && row.suggestionImage === row.url) {
+        return { ...row, url: val, suggestionImage: val };
+      }
       if (background && !row.Showcase_url && (!row.suggestionImage || row.suggestionImage === previous)) {
         return { ...row, url: val, suggestionImage: val };
       }
@@ -693,13 +711,14 @@ export function GraphicsLinksField({
     const removedIndex = items.findIndex(item => item._key === id);
     if (removedIndex < 0 || busy) return;
     onItemRemove?.(items[removedIndex], removedIndex);
-    choose(items[removedIndex+1]?._key || items[removedIndex-1]?._key || null);
+    const peer = groups.find(g => g.indices.includes(removedIndex))?.indices.find(i => i !== removedIndex);
+    choose(items[peer]?._key || items[removedIndex+1]?._key || items[removedIndex-1]?._key || null);
     changeRows(rows => rows.filter(row => row._key !== id));
     requestAnimationFrame(show);
   };
   return <div ref={root} className="gl-root">
     <div className="gl-heading">
-      <h2>Graphics Links <span>{items.length}</span></h2>
+      <h2>{groups.length < items.length ? "Designs" : "Graphics Links"} <span>{groups.length}</span></h2>
       <button type="button" className="gl-add" disabled={busy} onClick={handleAdd}>
         <CirclePlus width={16} /> Add Graphics Link
       </button>
@@ -716,27 +735,44 @@ export function GraphicsLinksField({
     </div>}
     {active ? <>
       <div className="gl-strip" role="group" aria-label="Choose a graphic">
-        <button type="button" disabled={busy || !first} aria-label="Previous five graphics" onClick={()=>select(first-5)}><ChevronLeft /></button>
+        <button type="button" disabled={busy || !first} aria-label="Previous five graphics" onClick={()=>selectDesign(first-5)}><ChevronLeft /></button>
         <div>
-          {items.slice(first,first+5).map((row,offset) => {
-            const i = first + offset, flagged = issue(row,i);
-            const src = isRankPromotionType(selType) ? row.url : row.suggestionImage || row.url;
-            return <button type="button" key={row._key} disabled={busy} onClick={()=>select(i)}
-              aria-pressed={i===index} aria-label={'Graphic '+(i+1)+(flagged?' · quality issue':'')}
+          {groups.slice(first,first+5).map((tile,offset) => {
+            const row = items[tile.primary];
+            const i = first + offset, flagged = tile.indices.some(raw => issue(items[raw], raw));
+            const src = isRankPromotionType(selType) ? row.url || items[tile.video]?.url : row.suggestionImage || row.url;
+            return <button type="button" key={row._key} disabled={busy} onClick={()=>selectDesign(i)}
+              aria-pressed={i===current} aria-label={'Graphic '+(i+1)+(flagged?' · quality issue':'')}
               onContextMenu={e=>e.preventDefault()} className={flagged?'flagged':''}>
               {src && <img loading="lazy" draggable={false} src={src} alt="" />}
               <span>{i+1}</span>
             </button>;
           })}
         </div>
-        <button type="button" disabled={busy || first+5>=items.length} aria-label="Next five graphics" onClick={()=>select(first+5)}><ChevronRight /></button>
+        <button type="button" disabled={busy || first+5>=groups.length} aria-label="Next five graphics" onClick={()=>selectDesign(first+5)}><ChevronRight /></button>
       </div>
       <div className="gl-heading gl-status">
-        <button type="button" disabled={busy || !index} onClick={()=>select(index-1)}>‹ Previous</button>
-        <span aria-live="polite">Editing {index+1} of {items.length}</span>
-        <button type="button" disabled={busy || index+1===items.length} onClick={()=>select(index+1)}>Next ›</button>
+        <button type="button" disabled={busy || !current} onClick={()=>selectDesign(current-1)}>‹ Previous</button>
+        <span aria-live="polite">Editing {current+1} of {groups.length}</span>
+        <button type="button" disabled={busy || current+1===groups.length} onClick={()=>selectDesign(current+1)}>Next ›</button>
       </div>
+      {paired && <div className="mb-3">
+        <div role="group" aria-label="Edit media" className="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-900">
+          {[["Image",group.image],["Video",group.video]].map(([label, raw]) => (
+            <button key={label} type="button" disabled={busy} aria-pressed={index===raw}
+              onClick={()=>select(raw)}
+              className={`rounded-lg py-2 text-sm font-semibold transition-colors ${index===raw
+                ? "bg-violet-600 text-white shadow-sm" : "text-gray-600 dark:text-gray-300"}`}>
+              {label} · #{raw+1}
+              {issue(items[raw],raw) && <span className="ml-1 text-xs">⚠ Issue</span>}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Changes apply only to the selected entry. Numbers match Quality Check.</p>
+      </div>}
+      {group.conflict && <div className="gl-warning" role="status">Multiple entries of the same media type use this design ID and side. Check each entry before saving.</div>}
       <GraphicsLinkRow key={active._key} item={active} idx={index} selType={selType}
+        pairedMedia={paired ? (videoSelected ? "Video" : "Image") : undefined}
         hasIssue={issue(active,index)} onChange={handleFieldChange} onRemove={handleRemove}
         storageBasePath={storageBasePath} uploadProvider={uploadProvider} trackUpload={trackUpload} busy={busy} />
     </> : <p className="py-4 text-sm text-gray-500">Add your first graphic to start uploading.</p>}

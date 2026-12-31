@@ -1,3 +1,4 @@
+import { rankGraphicCount } from "./rankGraphicGroups.js";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Ellipsis } from "@gravity-ui/icons";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
@@ -248,7 +249,7 @@ const SectionTable = memo(function SectionTable({ templates, onSelect, filtered,
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 text-xs font-bold">
-                        {(tpl.GraphicsLink || []).length}
+                        {rankGraphicCount(tpl)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
@@ -281,7 +282,7 @@ const SectionTable = memo(function SectionTable({ templates, onSelect, filtered,
               <button type="button" className="w-full text-left space-y-2" onClick={() => onSelect(tpl)}>
                 <p className="font-semibold text-sm text-gray-800 dark:text-gray-100">{companiesMap?.[tpl.Company] || tpl.Company || "General"}</p>
                 <p className="text-sm text-gray-700 dark:text-gray-300">{(tpl.SelectType || "Template").replaceAll("_", " ")} · {tpl.Subtype || "—"}</p>
-                <p className="text-xs text-gray-400">{tpl.Date || "No date"} · {(tpl.GraphicsLink || []).length} graphics</p>
+                <p className="text-xs text-gray-400">{tpl.Date || "No date"} · {rankGraphicCount(tpl)} graphics</p>
                 <span className="block text-xs font-semibold text-violet-600 dark:text-violet-400">Open template →</span>
               </button>
               <div className="flex gap-2 flex-wrap"><StatusPill value={tpl.Active} /><StatusPill value={tpl.Launched} yes="Launched" no="Draft" /><QualityStatusPills quality={qualityStatusMap?.[tpl.id]} /></div>

@@ -1,3 +1,4 @@
+import { rankGraphicCount } from "./rankGraphicGroups.js";
 import { memo } from "react";
 import { PencilToLine, ChevronRight } from "@gravity-ui/icons";
 
@@ -28,8 +29,8 @@ const TemplateDetailPopup = memo(function TemplateDetailPopup({
 }) {
   if (!template) return null;
 
-  const { serial, MainType, SelectType, Subtype, Date: tDate, GraphicsLink, Active, Launched } = template;
-  const graphicsCount = (GraphicsLink || []).length;
+  const { serial, MainType, SelectType, Subtype, Date: tDate, Active, Launched } = template;
+  const graphicsCount = rankGraphicCount(template);
   const title = `#${serial || "—"} · ${MainType || ""} / ${(SelectType || "").replace(/_/g, " ")}`;
 
   return (

@@ -1,3 +1,4 @@
+import { newRankConflict, rankGraphicCount } from "../rankGraphicGroups.js";
 import TemplateAnnouncement from "./TemplateAnnouncement";
 import { prepareGraphic, availableGraphics } from "./graphicReadiness";
 import { TemplateTools, useGraphicsEditor } from "./TemplateTools";
@@ -213,6 +214,7 @@ export default function EditTemplate() {
   const [fetchLoading,  setFetchLoading]  = useState(true);
   const hadAchievementEntries = useRef(false);
   const originalAccess = useRef("free");
+  const savedGraphics = useRef([]);
   const [saveLoading,   setSaveLoading]   = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [showDelete,    setShowDelete]    = useState(false);
@@ -265,6 +267,7 @@ export default function EditTemplate() {
         if (!cancelled) {
           hadAchievementEntries.current = d.SelectType === "Achievements_B" && Array.isArray(d.achievementEntries);
           originalAccess.current = d.templateAccess === "premium" ? "premium" : "free";
+          savedGraphics.current = graphicsLinks;
           setForm({
             templateAccess: originalAccess.current,
             MainType:     d.MainType     || "",
@@ -428,6 +431,12 @@ export default function EditTemplate() {
     if (saveLoading || success) return;
     notifyAfterSave.current = e.nativeEvent?.submitter?.value === "notify";
     if (editor.pending) { setError("Wait for uploads to finish."); return; }
+    const conflict = newRankConflict(savedGraphics.current, form.GraphicsLink, form.SelectType);
+    if (conflict >= 0) {
+      editor.ref.current?.select(conflict);
+      setError(`Graphic ${conflict + 1} would duplicate another entry. Check its side and Square video URL before saving.`);
+      return;
+    }
     const graphicError = premiumGraphicError(form);
     if (graphicError) {
       const number = Number(graphicError.match(/Graphic (\d+)/)?.[1]);
@@ -583,7 +592,7 @@ export default function EditTemplate() {
               if (event.target.reportValidity()) event.target.blur();
             }
           }}>
-          <TemplateTools editor={editor} count={form.GraphicsLink.length} error={error}
+          <TemplateTools editor={editor} count={rankGraphicCount(form)} error={error}
             editing={true} disabled={saveLoading || success || achievementUploadPending(form) || editor.pending > 0} saving={saveLoading} />
           <div className="gl-columns">
           <div className="gl-details space-y-4">

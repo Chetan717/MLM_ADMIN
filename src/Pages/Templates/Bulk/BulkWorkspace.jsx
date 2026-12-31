@@ -1,3 +1,4 @@
+import { groupRankGraphics, rankGraphicCount } from "../rankGraphicGroups.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSelectTypes, getFilterOptions, isRankPromotionType } from '../Constant.js';
 import { readArchive } from './zip.js';
@@ -731,7 +732,7 @@ export default function BulkWorkspace({ api }) {
               {saved.map((r) => (
                 <div key={r.id}>
                   <span>
-                    {r.Subtype} · {r.GraphicsLink.length} graphics ·{' '}
+                    {r.Subtype} · {rankGraphicCount(r)} graphics ·{' '}
                     {r.Launched && r.Active ? 'Live' : 'Hidden'}
                   </span>
                   {demo ? (
@@ -871,14 +872,17 @@ export default function BulkWorkspace({ api }) {
               <p>
                 {modal.record.SelectType.replaceAll('_', ' ')} · {modal.record.templateAccess}
               </p>
-              {modal.record.GraphicsLink.map((r) => (
-                <div className="bu-file" key={r.id}>
-                  <Icon name={r.backgroundVideoUrl ? 'video' : 'image'} />
-                  <span>{r.bulkDesignId}</span>
-                  <b>{r.position}</b>
-                  <small>{r.backgroundVideoUrl ? 'Video' : 'Image'}</small>
-                </div>
-              ))}
+              {groupRankGraphics(modal.record.GraphicsLink, modal.record.SelectType).map((group) => {
+                const r = modal.record.GraphicsLink[group.primary];
+                return (
+                  <div className="bu-file" key={r.id}>
+                    <Icon name={group.video >= 0 ? 'video' : 'image'} />
+                    <span>{r.bulkDesignId}</span>
+                    <b>{r.position}</b>
+                    <small>{group.indices.length === 2 ? 'Image + Video' : group.video >= 0 ? 'Video' : 'Image'}</small>
+                  </div>
+                );
+              })}
             </>
           ) : (
             <>

@@ -1,3 +1,4 @@
+import {rankGraphicCount} from "../Pages/Templates/rankGraphicGroups.js";
 import {useCallback, useEffect, useRef, useState} from "react";
 import {collection, documentId, getDocs, limit, orderBy, query, startAfter, where} from "firebase/firestore";
 import {auth, db} from "../../Firebase";
@@ -78,7 +79,7 @@ function summary(doc) {
   const t=doc.data();
   return {id:doc.id, name:t.name || t.UserName || t.userName, mobile:t.mobileNo || t.mobile || t.phone,
     main:t.MainType,type:t.SelectType, title:t.Subtype, company:t.companyName || (typeof t.company==="string" ? t.company : ""), plan:t.plan || t.planType,
-    graphicCount:t.GraphicsLink?.length || 0, image:t.Showcase_url, live:t.Active && t.Launched};
+    graphicCount:rankGraphicCount(t), image:t.Showcase_url, live:t.Active && t.Launched};
 }
 export function BrowseRecords({mode, onEdit, heading}) {
   const template=mode==="templates", lead=mode==="leads";
