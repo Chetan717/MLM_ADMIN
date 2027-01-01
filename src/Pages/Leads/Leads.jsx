@@ -1,3 +1,4 @@
+import MarketingMemberData from "./MarketingMemberData";
 import CompanyWiseData from "./CompanyWiseData";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
 import { useState, useCallback, useMemo } from "react";
@@ -339,7 +340,7 @@ export default function Leads() {
   const [profiles,  setProfiles]  = useState([]);
   const [subs,      setSubs]      = useState([]);
   const [leadMgmt,  setLeadMgmt]  = useState({});
-  const [mteamList, setMteamList] = useState([]);
+  const [mteamList, setMteamList] = useState(null);
   const [loading,   setLoading]   = useState(false);
   const [fetched,   setFetched]   = useState(false);
   const [error,     setError]     = useState(null);
@@ -388,6 +389,7 @@ export default function Leads() {
       const lm = {};
       lSnap.docs.forEach(d => { lm[d.id] = d.data(); });
       setLeadMgmt(lm);
+      setMteamList(null);
       setFetched(true);
     } catch (e) {
       setError("Failed to load data: " + e.message);
@@ -397,17 +399,26 @@ export default function Leads() {
   }, []);
 
 
+  // No roster read on a regular Leads visit. Share the same list between
+  // the report and Assign. Assign still obtains a fresh list before a transfer.
+  const loadTeam = useCallback(async () => {
+    const snapshot = await getDocs(collection(db, COLLECTIONS.MTEAM));
+    const members = snapshot.docs.map(d => {
+      const { name, referCode, mobile, active } = d.data();
+      return { id:d.id, name, referCode, mobile, active };
+    });
+    setMteamList(members);
+    return members;
+  }, []);
+
   const openAssignModal = useCallback(async () => {
     try {
-      // Most visits only review/filter/export leads. Load the full marketing
-      // team collection only if the user actually opens Batch Assign.
-      const mSnap = await getDocs(collection(db, COLLECTIONS.MTEAM));
-      setMteamList(mSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+      await loadTeam();
       setShowAssignModal(true);
     } catch (e) {
       setAssignResult({ success: false, error: "Failed to load Marketing Team: " + e.message });
     }
-  }, []);
+  }, [loadTeam]);
 
   // ── Build leads ──────────────────────────────────────────
   const leads = useMemo(() => {
@@ -829,7 +840,7 @@ export default function Leads() {
       {/* Modals */}
       {showAssignModal && (
         <AssignMteamModal
-          mteamList={mteamList}
+          mteamList={mteamList || []}
           selectedCount={selectedUserIds.size}
           onConfirm={handleAssignConfirm}
           onCancel={() => setShowAssignModal(false)}
@@ -852,6 +863,7 @@ export default function Leads() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <CompanyWiseData users={users} profiles={profiles} plans={subs} />
+          <MarketingMemberData users={users} profiles={profiles} plans={subs} members={mteamList} loadTeam={loadTeam} />
           <button onClick={fetchAll} className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 text-gray-600 text-sm font-medium hover:bg-gray-50 transition-colors">
             <IcoRefresh /> Refresh
           </button>

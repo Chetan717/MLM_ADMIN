@@ -86,7 +86,9 @@ function preferred(row, old) {
 const orderPeople = (a,b) => (b.last || 0) - (a.last || 0) ||
   byName.compare(a.name, b.name);
 
-export function companyReport({ users = [], profiles = [], directory = [], plans = [] }) {
+// Both dashboards use the same single-company assignment and deduplication.
+// The full phone is used only for the in-memory join, never returned in a report.
+export function* registeredPeople({ users = [], profiles = [], directory = [], plans = [] }) {
   const resolve = resolver(directory, profiles, plans, users);
   const profileByPhone = new Map(), planByPhone = new Map(), people = new Map();
   for (const p of profiles) {
@@ -105,6 +107,10 @@ export function companyReport({ users = [], profiles = [], directory = [], plans
     const id = mobile || (u._id ? "doc/" + u._id : "row/" + index);
     const person = people.get(id) || { id, mobile, name:"", last:null, invalid:false };
     person.name ||= first(u.name, u.fullName);
+    const owner = typeof u.referredByMteam === "string" || typeof u.referredByMteam === "number"
+      ? String(u.referredByMteam).trim() : "";
+    if (owner && person.owner && owner !== person.owner) person.conflict = true;
+    person.owner ||= owner;
     const last = millis(u.lastDownloadAt);
     if (Number.isNaN(last)) person.invalid = true;
     if (last > person.last) person.last = last;
@@ -114,9 +120,6 @@ export function companyReport({ users = [], profiles = [], directory = [], plans
     if (preferred(u, person.legacy)) person.legacy = u;
     people.set(id, person);
   }
-  const groups = new Map(), all = bucket("all", "All registered users");
-  const unknown = bucket("unknown", unknownLabel);
-  let fromPlan = 0;
   for (const person of people.values()) {
     const { mobile, last, choice } = person;
     const p = profileByPhone.get(mobile);
@@ -126,15 +129,24 @@ export function companyReport({ users = [], profiles = [], directory = [], plans
     const company = primary || (choice ? choice.company : legacy || plan);
     const source = primary ? "Profile" : choice?.company ? "Selection" : choice ? "" :
       legacy ? "Account" : plan ? "Plan" : "";
-    if (source === "Plan") fromPlan++;
-    let group = unknown;
-    if (company) {
-      if (!groups.has(company.key)) groups.set(company.key, bucket(company.key, company.name));
-      group = groups.get(company.key);
-    }
     const row = { suffix: mobile.slice(-4), name: first(person.name, p?.fullName, p?.name) || "Unnamed user",
-      company: group.name, source, profile: !!p, last,
+      company: company?.name || unknownLabel, source, profile: !!p, last,
       status: last ? "downloaded" : person.invalid ? "invalid" : "never" };
+    yield { row, mobile, profileCompany:p?.companyName, companyKey:company?.key || "unknown", member:person.owner, conflict:!!person.conflict };
+  }
+}
+
+export function companyReport(input) {
+  const groups = new Map(), all = bucket("all", "All registered users");
+  const unknown = bucket("unknown", unknownLabel);
+  let fromPlan = 0;
+  for (const {row,companyKey} of registeredPeople(input)) {
+    if (row.source === "Plan") fromPlan++;
+    let group = unknown;
+    if (companyKey !== "unknown") {
+      if (!groups.has(companyKey)) groups.set(companyKey, bucket(companyKey, row.company));
+      group = groups.get(companyKey);
+    }
     append(group, row);
     append(all, row);
   }
@@ -174,3 +186,6 @@ export const metricLabels = {
 export function maskedMobile(person) {
   return person.suffix ? "+91 •••••• " + person.suffix : "—";
 }
+
+// Both reports normalize registered accounts and Firestore dates identically.
+export { phoneOf, millis };

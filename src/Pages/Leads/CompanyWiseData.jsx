@@ -7,6 +7,7 @@ import CompanyReportExport from "./CompanyReportExport";
 import "./CompanyWiseData.css";
 
 const paths = {
+  active: "M2 12h5l3-8 4 16 3-8h5",
   users:'M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M12.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 3.4a4 4 0 0 1 0 7.2 M22 21v-2a4 4 0 0 0-3-3.87',
   created:'M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M12.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M15.5 11l2.2 2.2L22 8.6',
   pending:'M15 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M12.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M16 11h6',
@@ -304,3 +305,6 @@ export default function CompanyWiseData(props) {
       (Array.isArray(session?.assigntab) && session.assigntab.includes("leads")))) return null;
   return <Launcher key={session.uid} {...props}/>;
 }
+
+// The member report shares the same controls, sizing, masks and IST dates.
+export { Icon, Logo, Search, Stamp, Pager, useDialog, locale, initials, colors, count, waves };
