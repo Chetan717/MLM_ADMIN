@@ -150,6 +150,8 @@ function TemplateList() {
   const [generalFilterSelectType, setGeneralFilterSelectType] = useState(initialFilters.generalFilterSelectType);
   const [search,                  setSearch]                  = useState(initialFilters.search);
 
+  const [subtypes, setSubtypes] = useState([]);
+
   // Current tab's filter values
   const filterSelectType = activeTab === "MLM" ? mlmFilterSelectType     : generalFilterSelectType;
   const filterCompany    = activeTab === "MLM" ? mlmFilterCompany        : "";
@@ -283,11 +285,27 @@ function TemplateList() {
     activeTab === "MLM" ? MLM_SELECT_TYPES : GENERAL_SELECT_TYPES,
   [activeTab]);
 
+  // Subtype labels are exact. Keep the selected options even if all their
+  // records disappear, so a deletion never broadens the filter.
+  const subtypeOptions = useMemo(() => {
+    const names = new Set(subtypes);
+    for (const row of allTemplates) {
+      if (row.MainType !== activeTab || (filterSelectType && row.SelectType !== filterSelectType) ||
+          (filterCompany && row.Company !== filterCompany)) continue;
+      names.add(String(row.Subtype ?? ""));
+    }
+    return [...names];
+  }, [activeTab, filterCompany, filterSelectType, allTemplates, subtypes]);
+
   // ── Filtered list ─────────────────────────────────────────────────────────
   const filtered = useMemo(() => {
     let list = allTemplates;
     if (filterSelectType) list = list.filter((t) => t.SelectType === filterSelectType);
     if (filterCompany)    list = list.filter((t) => t.Company    === filterCompany);
+    if (subtypes.length) {
+      const names = new Set(subtypes);
+      list = list.filter(t => names.has(String(t.Subtype ?? "")));
+    }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter(
@@ -299,9 +317,9 @@ function TemplateList() {
       );
     }
     return list;
-  }, [allTemplates, filterSelectType, filterCompany, search]);
+  }, [allTemplates, filterSelectType, filterCompany, search, subtypes]);
 
-  const isFiltered = !!(filterSelectType || filterCompany || search.trim());
+  const isFiltered = !!(filterSelectType || filterCompany || search.trim() || subtypes.length);
 
   // Templates actually shown in the table for the active tab (matches TemplateTable's split)
   const shownTemplates = useMemo(
@@ -347,8 +365,9 @@ function TemplateList() {
   const handleFilterCompany    = useCallback((val) => setMlmFilterCompany(val), []);
 
   const handleTabChange = useCallback((tab) => {
+    if (tab !== activeTab) setSubtypes([]);
     setActiveTab(tab);
-  }, []);
+  }, [activeTab]);
 
   const handleSelect = useCallback((tpl) => setSelectedTemplate(tpl), []);
 
@@ -591,8 +610,32 @@ function TemplateList() {
               </div>
             )}
 
+            <div className="w-full min-w-0 sm:w-52">
+              <SearchableSelect multiple aria-label="Filter by subtype" value={subtypes.map(name => "=" + name)}
+                searchPlaceholder="Search subtypes…"
+                onChange={e => {
+                  const values = Array.from(e.target.selectedOptions, option => option.value);
+                  setSubtypes(values.includes("") ? [] : values.map(value => value.slice(1)));
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                <option value="">All subtypes</option>
+                {subtypeOptions.map(name => (
+                  <option key={name} value={"=" + name}>{name || "(No subtype)"}</option>
+                ))}
+              </SearchableSelect>
+            </div>
+
             {/* Active filter chips */}
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
+              {subtypes.map(name => (
+                <button key={name} type="button" aria-label={"Clear subtype " + (name || "(No subtype)")}
+                  onClick={() => setSubtypes(previous => previous.filter(value => value !== name))}
+                  className="min-w-0 max-w-full [overflow-wrap:anywhere] rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-xs font-medium text-violet-700 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-300">
+                  {name || "(No subtype)"} ×
+                </button>
+              ))}
+              {subtypes.length > 1 && <button type="button" onClick={() => setSubtypes([])}
+                className="text-xs font-medium text-violet-700 hover:underline dark:text-violet-300">Clear subtypes</button>}
               {filterSelectType && (
                 <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-400 text-xs font-medium border border-sky-100 dark:border-sky-500/20">
                   {selectTypeOptions.find((o) => o.value === filterSelectType)?.name || filterSelectType}
@@ -608,7 +651,7 @@ function TemplateList() {
             </div>
 
             <span className="text-sm text-gray-400 dark:text-gray-500 flex-shrink-0 sm:ml-auto">
-              {filtered.length} result{filtered.length !== 1 ? "s" : ""}
+              {shownTemplates.length} result{shownTemplates.length !== 1 ? "s" : ""}
             </span>
           </div>
 
@@ -630,7 +673,7 @@ function TemplateList() {
         <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-3 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 text-sm">
           <span>{recentSavedRows.length} template{recentSavedRows.length !== 1 ? "s" : ""} recently added or updated.</span>
           <button type="button" className="font-semibold underline underline-offset-2" onClick={() => {
-            setSearch(""); setMlmFilterCompany(""); setMlmFilterSelectType(""); setGeneralFilterSelectType("");
+            setSubtypes([]); setSearch(""); setMlmFilterCompany(""); setMlmFilterSelectType(""); setGeneralFilterSelectType("");
             setActiveTab(recentSavedRows[0].MainType === "General" ? "General" : "MLM");
             setRecentRequest(value => value + 1);
           }}>Show recent changes</button>
@@ -640,6 +683,8 @@ function TemplateList() {
       {!loading && fetched && (
         <TemplateTable
           onSaveAccess={canOperation ? saveTemplateAccess : null}
+          canBulkDelete={canDelete && admin.role === "Master Admin"}
+          filterKey={JSON.stringify([filterCompany, filterSelectType, subtypes, search])}
           templates={filtered}
           allTemplates={allTemplates}
           onSelect={handleSelect}

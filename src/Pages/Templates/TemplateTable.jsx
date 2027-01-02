@@ -1,7 +1,8 @@
-import { rankGraphicCount } from "./rankGraphicGroups.js";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Ellipsis } from "@gravity-ui/icons";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
+import TemplateBulkDelete from "./TemplateBulkDelete";
+import { useActiveAdminTab } from "../../Context/AdminTabContext.js";
 import { Pagination } from "./TempHome";
 
 import { browserTemplateStorage, moveTemplateId, orderTemplateRows, readTemplateListPreferences, writeTemplateListPreferences } from "./templateListPreferences.js";
@@ -227,10 +228,11 @@ const SectionTable = memo(function SectionTable({ templates, onSelect, filtered,
                     className={`hover:bg-violet-50/40 dark:hover:bg-violet-500/5 cursor-pointer transition-colors ${dropTarget === tpl.id ? "bg-violet-100 dark:bg-violet-900/30 outline outline-violet-400" : recentChanges[tpl.id] ? "bg-amber-50/40 dark:bg-amber-500/5" : ""}`}
                   >
                     <td className="px-4 py-3 text-gray-400 dark:text-gray-500 text-[11px]">
-                      {arranging ? controls(tpl, (currentPage - 1) * PAGE_SIZE + i) : (currentPage - 1) * PAGE_SIZE + i + 1}
+                      {arranging ? controls(tpl, (currentPage - 1) * PAGE_SIZE + i) : accessControl(tpl, (currentPage - 1) * PAGE_SIZE + i + 1)}
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-700 dark:text-gray-300 whitespace-nowrap font-medium">
                       <div className="flex flex-col items-start gap-1">{companyName}<RecentBadge change={recentChanges[tpl.id]} /></div>
+                      <div className="mt-1 max-w-44 whitespace-normal [overflow-wrap:anywhere] text-xs text-gray-500 dark:text-gray-400 sm:hidden">{tpl.Subtype || "(No subtype)"}</div>
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${typeBadge(tpl.MainType)}`}>
@@ -240,7 +242,7 @@ const SectionTable = memo(function SectionTable({ templates, onSelect, filtered,
                     <td className="px-4 py-3 text-gray-700 dark:text-gray-300 whitespace-nowrap text-xs">
                       {tpl.SelectType ? tpl.SelectType.replace(/_/g, " ") : <span className="text-gray-300 dark:text-gray-600">—</span>}
                     </td>
-                    <td className="px-4 py-3">{accessControl(tpl)}</td>
+                    <td className="px-4 py-3 text-xs">{arranging ? accessControl(tpl) : (tpl.templateAccess === "premium" ? "Premium" : "Free")}</td>
                     <td className="px-4 py-3 text-gray-500 dark:text-gray-400 max-w-[140px] truncate text-xs">
                       {tpl.Subtype || <span className="text-gray-300 dark:text-gray-600">—</span>}
                     </td>
@@ -249,7 +251,7 @@ const SectionTable = memo(function SectionTable({ templates, onSelect, filtered,
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 text-xs font-bold">
-                        {rankGraphicCount(tpl)}
+                        {(tpl.GraphicsLink || []).length}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
@@ -282,7 +284,7 @@ const SectionTable = memo(function SectionTable({ templates, onSelect, filtered,
               <button type="button" className="w-full text-left space-y-2" onClick={() => onSelect(tpl)}>
                 <p className="font-semibold text-sm text-gray-800 dark:text-gray-100">{companiesMap?.[tpl.Company] || tpl.Company || "General"}</p>
                 <p className="text-sm text-gray-700 dark:text-gray-300">{(tpl.SelectType || "Template").replaceAll("_", " ")} · {tpl.Subtype || "—"}</p>
-                <p className="text-xs text-gray-400">{tpl.Date || "No date"} · {rankGraphicCount(tpl)} graphics</p>
+                <p className="text-xs text-gray-400">{tpl.Date || "No date"} · {(tpl.GraphicsLink || []).length} graphics</p>
                 <span className="block text-xs font-semibold text-violet-600 dark:text-violet-400">Open template →</span>
               </button>
               <div className="flex gap-2 flex-wrap"><StatusPill value={tpl.Active} /><StatusPill value={tpl.Launched} yes="Launched" no="Draft" /><QualityStatusPills quality={qualityStatusMap?.[tpl.id]} /></div>
@@ -299,6 +301,7 @@ const SectionTable = memo(function SectionTable({ templates, onSelect, filtered,
 // catalog order are not rewritten by arranging this list.
 export default function TemplateTable({
   templates, allTemplates = templates, onSaveAccess, onSelect, filtered, companiesMap,
+  filterKey = "", canBulkDelete = false,
   qualityStatusMap, activeTab, onTabChange, recentChanges = {}, recentRequest = 0, storageScope,
 }) {
   const [preferences, setPreferences] = useState(() => readTemplateListPreferences(browserTemplateStorage(), storageScope));
@@ -318,23 +321,48 @@ export default function TemplateTable({
   const showRecent = recentOnly && recentCount > 0;
   const shown = showRecent ? ordered.filter(row => recentChanges[row.id]) : ordered;
   const [accessFilter, setAccessFilter] = useState("");
-  const [selectedIds, setSelectedIds] = useState(new Set());
+  const active = useActiveAdminTab();
+  const scope = JSON.stringify([storageScope, active, activeTab, filterKey, accessFilter, showRecent]);
+  const [selection, setSelection] = useState(() => ({ scope, ids: new Set() }));
+  // Never revive a checked row from a previous filter, tab, or account.
+  if (selection.scope !== scope) setSelection({ scope, ids: new Set() });
+  const selectedIds = selection.scope === scope ? selection.ids : new Set();
+  function setSelectedIds(update) {
+    setSelection(prev => prev.scope !== scope ? prev : {
+      scope, ids: typeof update === "function" ? update(prev.ids) : update,
+    });
+  }
+  const canSelect = Boolean(onSaveAccess || canBulkDelete);
+  const hasFilter = filtered || showRecent || !!accessFilter;
   const [savingAccess, setSavingAccess] = useState(false);
   const [bulkMessage, setBulkMessage] = useState("");
   const matching = accessFilter ? shown.filter(t => (t.templateAccess || "free") === accessFilter) : shown;
   const targets = matching.filter(t => selectedIds.has(t.id)).map(t => t.id);
+  const [deletion, setDeletion] = useState(null);
+  function afterDelete(plan, result) {
+    setBulkMessage("");
+    if (!plan) {
+      setDeletion({ error: true, message: result });
+      return;
+    }
+    const pending = plan.rows.slice(result.completed);
+    setSelectedIds(new Set(pending.map(row => row.id)));
+    const notes = [`Deleted ${result.deleted} of ${plan.rows.length} templates.${result.missing ? " Already removed: " + result.missing + "." : ""}`];
+    if (result.changed) notes.push(`Skipped ${result.changed} changed templates. Refresh to review them.`);
+    if (result.failed) notes.push(`Stopped with ${pending.length} unconfirmed. Refresh and check before retrying.`);
+    setDeletion({ error: Boolean(result.failed || result.changed), message: notes.join(" ") });
+  }
   const selectRow = (id, checked) => setSelectedIds(previous => {
     const next = new Set(previous);
     if (checked) next.add(id);
     else next.delete(id);
     return next;
   });
-  const accessControl = tpl => {
-    const label = tpl.templateAccess === "premium" ? "Premium" : "Free";
-    if (!onSaveAccess) return label;
-    return <label className="inline-flex items-center gap-2 text-xs" onClick={e => e.stopPropagation()}>
+  const accessControl = (tpl, label = tpl.templateAccess === "premium" ? "Premium" : "Free") => {
+    if (!canSelect) return label;
+    return <label className="inline-flex cursor-pointer items-center gap-2 py-1 text-xs" onClick={e => e.stopPropagation()}>
       <input type="checkbox" aria-label={`Select template ${tpl.id}`} checked={selectedIds.has(tpl.id)}
-        disabled={savingAccess} onChange={e => selectRow(tpl.id, e.target.checked)} />{label}
+        className="h-4 w-4 shrink-0 cursor-pointer accent-violet-600" disabled={savingAccess} onChange={e => selectRow(tpl.id, e.target.checked)} />{label}
     </label>;
   };
   async function applyAccess(access) {
@@ -388,22 +416,33 @@ export default function TemplateTable({
         <SearchableSelect aria-label="Filter by template access" value={accessFilter} onChange={e => setAccessFilter(e.target.value)}>
           <option value="">All access levels</option><option value="free">Free</option><option value="premium">Premium</option>
         </SearchableSelect>
-        {onSaveAccess && <>
+        {canSelect && <>
           <label className="flex items-center gap-2">
             <input type="checkbox" disabled={savingAccess || !matching.length} checked={targets.length > 0 && targets.length === matching.length}
               onChange={e => setSelectedIds(new Set(e.target.checked ? matching.map(t => t.id) : []))} />
             Select all filtered ({matching.length})
           </label>
           <span>{targets.length} selected</span>
+        </>}
+        {onSaveAccess && <>
           <button type="button" className={toolButton} disabled={savingAccess || !targets.length} onClick={() => applyAccess("free")}>Bulk Free</button>
           <button type="button" className={toolButton} disabled={savingAccess || !targets.length} onClick={() => applyAccess("premium")}>Bulk Premium</button>
           {bulkMessage && <span role="status">{bulkMessage}</span>}
         </>}
       </div>
+      {active && canBulkDelete && (
+        <TemplateBulkDelete matching={matching} selectedIds={selectedIds}
+          companiesMap={companiesMap} filtered={hasFilter} disabled={savingAccess || arranging}
+          onComplete={afterDelete} />
+      )}
+      {deletion && <div role="status" className={`flex items-center justify-between gap-2 rounded-xl p-3 text-sm ${deletion.error ? "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200" : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"}`}>
+        <span>{deletion.message}</span>
+        <button type="button" aria-label="Dismiss delete result" onClick={() => setDeletion(null)} className="px-2 text-lg">×</button>
+      </div>}
       {recentCount > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">Recently Added / Recently Updated flags stay until Refresh or reopening the app.</p>}
       {arranging && <p className="text-xs text-violet-600 dark:text-violet-400">Drag a handle or use the arrows to move templates. Admin list order is saved in this browser.</p>}
       {!storageOk && <p role="status" className="text-xs text-amber-700">Browser storage is unavailable. This arrangement will last until you reload.</p>}
-      <SectionTable key={`${activeTab}:${showRecent}`} templates={matching} accessControl={accessControl} onSelect={onSelect} filtered={filtered || showRecent || Boolean(accessFilter)}
+      <SectionTable key={scope} templates={matching} accessControl={accessControl} onSelect={onSelect} filtered={filtered || showRecent || Boolean(accessFilter)}
         type={activeTab} companiesMap={companiesMap} qualityStatusMap={qualityStatusMap} recentChanges={recentChanges}
         view={preferences.view} arranging={arranging} onMove={move} />
     </div>
