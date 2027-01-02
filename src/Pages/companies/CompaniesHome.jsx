@@ -9,7 +9,9 @@ import ListOfCompanie from "./ListOfCompanie";
 //   Buildings,
 //   TriangleExclamationFill,
 // } from "@gravity-ui/icons";
-import { db } from "../../../Firebase";
+import { auth, db } from "../../../Firebase";
+import { ArrowDownToLine } from "@gravity-ui/icons";
+import { companyRankWorkbook } from "./companyRanks.mjs";
 import { COLLECTIONS } from "../../collections";
 import { useAdminDeleteGuard } from "../../Utils/AdminDeleteGuard";
 import { useAdminTabUpdates } from "../../Utils/adminTabUpdates.js";
@@ -24,9 +26,13 @@ export default function CompaniesHome() {
   const [error, setError] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
+  const [exporting, setExporting] = useState(false);
+  const [complete, setComplete] = useState(false);
+
   // ── Fetch (only when user clicks) ───────────────────────────────────────
   const fetchCompanies = useCallback(async () => {
     setLoading(true);
+    setComplete(false);
     setError(null);
     try {
       const snap = await getDocs(collection(db, COLLECTIONS.MLMCOMP));
@@ -34,6 +40,10 @@ export default function CompaniesHome() {
       setCompanies(data);
       setFull(true);
       setFetched(true);
+      // A cached Firestore query may contain just the documents from a previous page.
+      if (snap.metadata?.fromCache) return null;
+      setComplete(true);
+      return data;
     } catch (err) {
       console.error(err);
       setError("Failed to load companies. Please try again.");
@@ -42,6 +52,37 @@ export default function CompaniesHome() {
     }
   }, []);
   useAdminTabUpdates('companies', full ? fetchCompanies : docs.refresh, full || docs.loaded);
+
+  async function downloadRanks() {
+    if (loading || exporting || deletingId) return;
+    const user = auth.currentUser;
+    if (!user) return setError("Sign in again to download company ranks.");
+    setExporting(true);
+    setError(null);
+    try {
+      // Always use the full list, before the card grid applies pagination or search.
+      const rows = complete ? companies : await fetchCompanies();
+      if (user !== auth.currentUser || rows === undefined) return;
+      if (rows === null) {
+        setError("Only cached companies are available. Reconnect and try the download again.");
+        return;
+      }
+      if (!rows.length) {
+        setError("There are no companies to export.");
+        return;
+      }
+      const XLSX = await import("xlsx");
+      if (user !== auth.currentUser) return;
+      const book = companyRankWorkbook(XLSX, rows);
+      const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date());
+      XLSX.writeFile(book, `MLMLIVE-Company-Ranks-${date}.xlsx`, { compression: true });
+    } catch (err) {
+      console.error("Failed to download company ranks", err);
+      setError("Could not create the Excel file. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   // ── Delete ───────────────────────────────────────────────────────────────
   const { requestDelete, DeleteAuthModal, BlockedToast } = useAdminDeleteGuard();
@@ -89,10 +130,21 @@ export default function CompaniesHome() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={fetchCompanies}
-            disabled={loading}
+            disabled={loading || exporting}
             className="px-4 py-2 rounded-xl border border-violet-200 text-violet-700 text-sm font-semibold disabled:opacity-50"
           >
             {loading ? "Loading…" : fetched ? "Refresh Companies" : "Load all for search"}
+          </button>
+          <button
+            type="button"
+            onClick={downloadRanks}
+            disabled={loading || exporting || !!deletingId || (!full && docs.busy)}
+            aria-busy={exporting}
+            title="Download all companies and their ranks as an Excel workbook"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 dark:hover:bg-emerald-900/50 text-sm font-semibold transition-colors disabled:opacity-50"
+          >
+            <ArrowDownToLine aria-hidden="true" className="w-4 h-4" />
+            {exporting ? "Preparing Excel…" : "Download Company Ranks"}
           </button>
           {/* Add button */}
           <button
@@ -107,7 +159,7 @@ export default function CompaniesHome() {
 
       {/* ── Error ── */}
       {error && (
-        <div className="flex items-center gap-3 p-4 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-red-600 dark:text-red-400 text-sm">
+        <div role="alert" className="flex items-center gap-3 p-4 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 text-red-600 dark:text-red-400 text-sm">
           {/* <TriangleExclamationFill className="w-4 h-4 flex-shrink-0" /> */}
           {error}
         </div>
