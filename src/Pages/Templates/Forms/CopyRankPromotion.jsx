@@ -23,6 +23,7 @@ function IconCopy({ className = "w-4 h-4" }) {
   );
 }
 import { selectCls, inputCls, FieldLabel } from "../GraphicsLinkRow";
+import { isRankPromotionType } from "../Constant.js";
 
 // ── constants ─────────────────────────────────────────────────────────────────
 const ALL_COMPANIES_TARGET = "__ALL_COMPANIES__";
@@ -33,8 +34,77 @@ const TEMPLATE_TYPE_NAMES = {
 };
 
 
+// These are choices for one copy operation. Never persist them on the template.
+const NO_RANK_ART = Object.freeze({ trip: false, rank: false });
+
+function RankArtChoices({ value, onChange, disabled }) {
+  return (
+    <section aria-label="Rank artwork" className="space-y-3 border-t border-gray-100 pt-4 dark:border-gray-800">
+      <div>
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Artwork to copy</h2>
+        <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          Choose Copy to reuse an image. Leave it on None to add your own later.
+        </p>
+      </div>
+      <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 px-3 dark:divide-gray-800 dark:border-gray-700">
+        {[
+          ["trip", "Trip Badge", "Includes trip details"],
+          ["rank", "Rank Name", "Rank image only"],
+        ].map(([key, title, hint]) => (
+          <div key={key} className="flex flex-col items-start gap-2 py-3 min-[380px]:flex-row min-[380px]:items-center min-[380px]:justify-between">
+            <div>
+              <div className="text-sm font-medium text-gray-900 dark:text-gray-100">{title}</div>
+              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{hint}</p>
+            </div>
+            <div role="radiogroup" aria-label={title}
+              className="inline-flex shrink-0 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-800">
+              {[false, true].map(include => (
+                <label key={String(include)} className={disabled ? "cursor-wait opacity-60" : "cursor-pointer"}>
+                  <input type="radio" className="peer sr-only" name={"copy-art-" + key}
+                    value={include ? "copy" : "none"} checked={value[key] === include}
+                    disabled={disabled} onChange={() => onChange({ ...value, [key]: include })} />
+                  <span className="block min-w-16 rounded-lg px-3 py-2 text-center text-sm font-semibold text-gray-600 transition-colors peer-checked:bg-violet-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-violet-400 peer-focus-visible:ring-offset-2 dark:text-gray-300 dark:peer-checked:text-white">
+                    {include ? "Copy" : "None"}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function rankArtSummary(art) {
+  return "Trip Badge · " + (art.trip ? "Copy" : "None") + "   /   Rank Name · " + (art.rank ? "Copy" : "None");
+}
+
+// Prepare the destination without changing the source or its cached graphics.
+// Keep every design ID and media row so Bulk Replace can match the copy later.
+function prepareCopy(template, finalSubtype, art) {
+  const { id: _id, ...fields } = template;
+  if (!isRankPromotionType(template.SelectType) || !Array.isArray(template.GraphicsLink)) return fields;
+  const original = (template.Subtype || "").trim();
+  if (!fields.bulkSourceSubtype && original && original !== finalSubtype &&
+      template.GraphicsLink.some(row => row?.bulkDesignId)) {
+    fields.bulkSourceSubtype = original;
+  }
+  fields.GraphicsLink = template.GraphicsLink.map(row => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return row;
+    const copy = { ...row };
+    if (!art.trip) {
+      copy.trip_batch_image = "";
+      copy.trip_detail_image = "";
+    }
+    if (!art.rank) copy.rankNameImageUrl = "";
+    return copy;
+  });
+  return fields;
+}
+
 // Draft names live only for the current single-company copy.
-function SubtypeNameDialog({ selected, groups, targetName, copying, onCopy, onCancel }) {
+function SubtypeNameDialog({ selected, groups, targetName, artworkSummary, copying, onCopy, onCancel }) {
   const dialogRef = useRef(null);
   const submitting = useRef(false);
   const [rows, setRows] = useState(() => Array.from(selected, original => ({
@@ -95,6 +165,7 @@ function SubtypeNameDialog({ selected, groups, targetName, copying, onCopy, onCa
           <p className="mt-1 text-sm text-gray-600 dark:text-gray-300 break-words">
             Only the copies in <strong className="text-violet-700 dark:text-violet-300">{targetName}</strong> will use these names.
           </p>
+          {artworkSummary && <p className="mt-2 text-xs font-semibold text-violet-700 dark:text-violet-300">{artworkSummary}</p>}
         </header>
         <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
           {rows.map(row => {
@@ -178,6 +249,9 @@ export default function CopyRankPromotion() {
   const [copyResult,   setCopyResult]   = useState(null); // { copied, skipped, error }
 
   const [showNames, setShowNames] = useState(false);
+  const [rankArt, setRankArt] = useState(NO_RANK_ART);
+  const isRank = isRankPromotionType(selectedSelectType);
+  const artworkSummary = isRank ? rankArtSummary(rankArt) : "";
 
   // ── fetch on mount ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -348,7 +422,7 @@ export default function CopyRankPromotion() {
             }
 
             try {
-              const { id: _id, ...rest } = t;
+              const rest = prepareCopy(t, finalSubtype, rankArt);
               const created = await addDoc(collection(db, COLLECTIONS.MLMTEMPLATE), {
                 ...rest,
                 Subtype: finalSubtype,
@@ -371,7 +445,9 @@ export default function CopyRankPromotion() {
         errors.push("bulk-pre-query-failed");
       }
 
+      if (copied) setRankArt(NO_RANK_ART);
       setCopyResult({
+        artworkSummary,
         copied,
         skipped: skippedDuplicate,
         errors,
@@ -414,7 +490,7 @@ export default function CopyRankPromotion() {
           continue;
         }
         try {
-          const { id: _id, ...rest } = t;
+          const rest = prepareCopy(t, finalSubtype, rankArt);
           const created = await addDoc(collection(db, COLLECTIONS.MLMTEMPLATE), {
             ...rest,
             Subtype: finalSubtype,
@@ -438,9 +514,10 @@ export default function CopyRankPromotion() {
       return { checkFailed: true };
     }
 
-    setCopyResult({ copied, skipped: skippedDuplicate, errors });
+    if (copied) setRankArt(NO_RANK_ART);
+    setCopyResult({ copied, skipped: skippedDuplicate, errors, artworkSummary });
     setCopying(false);
-  }, [sourceCompany, targetCompany, subtypeMap, selectedSelectType, isAllCompaniesTarget, selectedTargetCompanies]);
+  }, [sourceCompany, targetCompany, subtypeMap, selectedSelectType, isAllCompaniesTarget, selectedTargetCompanies, rankArt, artworkSummary]);
 
   const handleCopy = useCallback(async () => {
     if (!sourceCompany || !selectedSelectType || !targetCompany || checkedSubtypes.size === 0 || targetCompany === sourceCompany) return;
@@ -448,7 +525,8 @@ export default function CopyRankPromotion() {
     if (isAllCompaniesTarget) {
       if (selectedTargetCompanies.length === 0) return;
       const confirmed = window.confirm(
-        `Copy the selected templates to ${selectedTargetCompanies.length} selected companies? Existing duplicates (same subtype + serial) will be skipped.`,
+        `Copy the selected templates to ${selectedTargetCompanies.length} selected companies? Existing duplicates (same subtype + serial) will be skipped.` +
+        (artworkSummary ? "\n\n" + artworkSummary : ""),
       );
       if (!confirmed) return;
       await runCopy(checkedSubtypes);
@@ -457,7 +535,7 @@ export default function CopyRankPromotion() {
 
     setCopyResult(null);
     setShowNames(true);
-  }, [sourceCompany, targetCompany, checkedSubtypes, selectedSelectType, runCopy, isAllCompaniesTarget, selectedTargetCompanies.length]);
+  }, [sourceCompany, targetCompany, checkedSubtypes, selectedSelectType, runCopy, isAllCompaniesTarget, selectedTargetCompanies.length, artworkSummary]);
 
   const selectedCount = useMemo(
     () =>
@@ -531,6 +609,7 @@ export default function CopyRankPromotion() {
           onChange={(e) => {
             const next = e.target.value;
             setSourceCompany(next);
+            setRankArt(NO_RANK_ART);
             setSelectedSelectType("");
             setCheckedSubtypes(new Set());
             setTargetCompany(previous => previous === ALL_COMPANIES_TARGET ? previous : "");
@@ -561,6 +640,7 @@ export default function CopyRankPromotion() {
                     disabled={copying}
                     onClick={() => {
                       setSelectedSelectType(t.value);
+                      setRankArt(NO_RANK_ART);
                       setCheckedSubtypes(new Set());
                       setCopyResult(null);
                       setShowNames(false);
@@ -687,6 +767,7 @@ export default function CopyRankPromotion() {
                   disabled={copying}
                   onChange={(e) => {
                     setTargetCompany(e.target.value);
+                    setRankArt(NO_RANK_ART);
                     if (e.target.value === ALL_COMPANIES_TARGET) setExcludedCompanyIds(new Set());
                     setCopyResult(null);
                   }}
@@ -702,6 +783,10 @@ export default function CopyRankPromotion() {
                 </SearchableSelect>
                 <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               </div>
+              {isRank && targetCompany && (
+                <RankArtChoices value={rankArt} disabled={copying}
+                  onChange={next => { setRankArt(next); setCopyResult(null); }} />
+              )}
               {isAllCompaniesTarget && (
                 <CompanyMultiSelect companies={targetCompanies} excludedIds={excludedCompanyIds}
                   onToggle={toggleTargetCompany} disabled={copying}
@@ -729,6 +814,7 @@ export default function CopyRankPromotion() {
               selected={checkedSubtypes}
               groups={subtypeMap}
               targetName={targetName}
+              artworkSummary={artworkSummary}
               copying={copying}
               onCopy={names => runCopy(new Set(names.keys()), names)}
               onCancel={() => setShowNames(false)}
@@ -752,6 +838,9 @@ export default function CopyRankPromotion() {
                     ✅ <strong>{copyResult.copied}</strong> template{copyResult.copied !== 1 ? "s" : ""} copied
                     to <strong>{targetName}</strong>.
                   </p>
+                )}
+                {copyResult.copied > 0 && copyResult.artworkSummary && (
+                  <p className="text-xs font-medium">{copyResult.artworkSummary}</p>
                 )}
                 {copyResult.skipped > 0 && (
                   <p className="text-amber-600 dark:text-amber-400">
