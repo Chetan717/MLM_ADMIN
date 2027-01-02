@@ -1,17 +1,18 @@
+import RankTripReplace from './RankTripReplace.jsx';
+import RankNameReplace from './RankNameReplace.jsx';
+import TripReplace from './TripReplace.jsx';
+import RankReplace from './RankReplace.jsx';
 import { groupRankGraphics, rankGraphicCount } from "../rankGraphicGroups.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSelectTypes, getFilterOptions, isRankPromotionType } from '../Constant.js';
 import { readArchive } from './zip.js';
 import { prepareAsset } from './media.js';
-import * as bulkPlan from './plan.js';
-import RankNameReplace from './RankNameReplace.jsx';
+import { checkScope, dated, available, indexEntries, planBatch } from './plan.js';
+import * as bulkPlanner from './plan.js';
 import { createSession, transfer, actionable } from './transfer.js';
 import TemplateSelect from '../../../components/SearchableSelect.jsx';
 import './bulk.css';
 
-const { checkScope, dated, available, indexEntries, planBatch } = bulkPlan;
-// The earlier Bulk Upload version doesn't expose the Reel guide yet.
-const supportsReel = Reflect.get(bulkPlan, 'supportsReel') ?? (() => false);
 const modes = { images: 'Images', videos: 'Videos', combined: 'Combined' };
 const initial = {
   MainType: 'MLM',
@@ -249,10 +250,17 @@ function Tile({ plan: p, changeName, toggle, open, disabled }) {
 }
 function Guide({ scope }) {
   const rank = isRankPromotionType(scope.SelectType);
-  const reel = supportsReel(scope.SelectType);
+  // The Square-only planner predates the optional Reel guide.
+  const reel = Reflect.get(bulkPlanner, 'supportsReel')?.(scope.SelectType) ?? false;
   return (
     <>
       <h2>ZIP guide</h2>
+      {rank && <>
+        <h3>Rank Name + Trip Badge</h3>
+        <p>For existing kits, use the Rank Name + Trip Badge button. Choose the two original company ZIPs or a single combined company ZIP. Missing trip layers keep their current values.</p>
+        <pre>{'Richway/RANK KIT PLATINUM/PLATINUM-001/RankName.webp\nRichway/RANK KIT PLATINUM/PLATINUM-001/TripBadge.png\nRichway/RANK KIT PLATINUM/PLATINUM-001/TripDetail.png'}</pre>
+        <h3>Regular design uploads</h3>
+      </>}
       <p>
         One company and template type per batch. Each top-level folder names a subtype. Keep the same design
         ID and side in both packs.
@@ -284,6 +292,9 @@ function Guide({ scope }) {
             </p>
           )}
           <p>IncomeBadge.webp is the This Week Income badge. For a trip, use TripBadge.webp and its matching TripDetail.webp. Otherwise leave both out.</p>
+          <p>For existing MLM rank kits, choose Replace Trips and the matching original company trip ZIP.
+            Each kit contains ten design folders (001 to 010), each with TripBadge.png and TripDetail.png.
+            Use the original ZIP without changing or re-packing it.</p>
           <p>Use Combined for images and videos together. For separate packs, import Images first, then Videos with matching folder names. MP4 or WebM, up to 18 seconds and 100 MiB per video.</p>
         </>
       ) : (
@@ -543,17 +554,34 @@ export default function BulkWorkspace({ api }) {
               : 'Import designs by subtype and match videos by design ID.'}
           </p>
         </div>
-        <div className="bu-inline rn-actions">
-          <button type="button" className="bu-btn bu-primary" disabled={busy} onClick={() => setReplacingNames(true)}>
-            <Icon name="layers" />
-            Bulk Rank Name Replace
-          </button>
+        <div className="rr-actions">
           <button className="bu-btn" onClick={() => setModal('guide')}>
             <Icon name="guide" />
             ZIP guide
           </button>
         </div>
       </header>
+      {!demo && MainType === 'MLM' && ['Rank_Promotion','Rank_Promotion_B'].includes(SelectType) && (
+        <section className="rt-tools" aria-label="Rank replacements">
+          <div className="rt-heading">
+            <h2>Update rank designs</h2>
+            <p>{Company ? (companies.find(c => c.id === Company)?.name || Company) + ' · ' + SelectType.replaceAll('_', ' ') : 'Choose a company in Destination to use a ZIP.'}</p>
+          </div>
+          <div className="rr-actions">
+            <RankTripReplace key={JSON.stringify(['both',Company,SelectType])} api={api} scope={source}
+              companyName={companies.find(c => c.id === Company)?.name || ''}
+              disabled={busy || running || !Company} onSaved={() => reset([])} />
+            <RankReplace key={JSON.stringify([Company,SelectType])} api={api} scope={source}
+              companyName={companies.find(c => c.id === Company)?.name || ''}
+              disabled={busy || running || !Company} onSaved={() => reset([])} />
+            <TripReplace key={JSON.stringify(['trips',Company,SelectType])} api={api} scope={source}
+              companyName={companies.find(c => c.id === Company)?.name || ''}
+              disabled={busy || running || !Company} onSaved={() => reset([])} />
+            <button type="button" className="bu-btn" disabled={busy || running}
+              onClick={() => setReplacingNames(true)}>Bulk Rank Name Replace</button>
+          </div>
+        </section>
+      )}
       <div className="bu-layout">
         <aside>
           <fieldset disabled={busy} className="bu-panel">
