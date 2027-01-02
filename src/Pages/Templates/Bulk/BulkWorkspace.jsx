@@ -3,11 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSelectTypes, getFilterOptions, isRankPromotionType } from '../Constant.js';
 import { readArchive } from './zip.js';
 import { prepareAsset } from './media.js';
-import { checkScope, dated, available, indexEntries, planBatch, supportsReel } from './plan.js';
+import * as bulkPlan from './plan.js';
+import RankNameReplace from './RankNameReplace.jsx';
 import { createSession, transfer, actionable } from './transfer.js';
 import TemplateSelect from '../../../components/SearchableSelect.jsx';
 import './bulk.css';
 
+const { checkScope, dated, available, indexEntries, planBatch } = bulkPlan;
+// The earlier Bulk Upload version doesn't expose the Reel guide yet.
+const supportsReel = Reflect.get(bulkPlan, 'supportsReel') ?? (() => false);
 const modes = { images: 'Images', videos: 'Videos', combined: 'Combined' };
 const initial = {
   MainType: 'MLM',
@@ -316,6 +320,7 @@ function Guide({ scope }) {
 }
 export default function BulkWorkspace({ api }) {
   const demo = !!api.sample;
+  const [replacingNames, setReplacingNames] = useState(false);
   const [companies, setCompanies] = useState([]);
   const [scope, setScope] = useState({ ...initial, Company: demo ? 'awpl' : '' });
   const [mode, setMode] = useState('combined');
@@ -499,6 +504,19 @@ export default function BulkWorkspace({ api }) {
     { value: '', name: 'Choose company' },
     ...companies.map((c) => ({ value: c.id, name: c.name })),
   ];
+  if (replacingNames) {
+    return (
+      <RankNameReplace
+        api={api} companies={companies} companyError={companyError}
+        initialCompany={Company} initialType={SelectType}
+        Select={Select} Modal={Modal} Icon={Icon} Media={Media}
+        onClose={() => {
+          setReplacingNames(false);
+          if (data) reload();
+        }}
+      />
+    );
+  }
   return (
     <div className="bu">
       {demo && (
@@ -525,10 +543,16 @@ export default function BulkWorkspace({ api }) {
               : 'Import designs by subtype and match videos by design ID.'}
           </p>
         </div>
-        <button className="bu-btn" onClick={() => setModal('guide')}>
-          <Icon name="guide" />
-          ZIP guide
-        </button>
+        <div className="bu-inline rn-actions">
+          <button type="button" className="bu-btn bu-primary" disabled={busy} onClick={() => setReplacingNames(true)}>
+            <Icon name="layers" />
+            Bulk Rank Name Replace
+          </button>
+          <button className="bu-btn" onClick={() => setModal('guide')}>
+            <Icon name="guide" />
+            ZIP guide
+          </button>
+        </div>
       </header>
       <div className="bu-layout">
         <aside>
