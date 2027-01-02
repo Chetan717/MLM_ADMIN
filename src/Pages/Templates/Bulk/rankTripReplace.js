@@ -1,7 +1,9 @@
-// Existing templates only. Stage every requested layer before a single kit save.
+// Verify the original company ZIP before planning. Existing kits are updates.
+// Extra kits in signed-off company mappings require explicit draft selection.
+import { INITIAL_FORM, emptyGraphicsLink } from '../Constant.js';
 import { readArchive } from './zip.js';
 import { prepareAsset } from './media.js';
-import { checkScope, inScope, normal } from './plan.js';
+import { checkScope, inScope, normal, targetId } from './plan.js';
 import { rankCatalog, rankTypes } from './rankNameReplace.js';
 import rankPacks from './rankPacks.json';
 import tripPacks from './tripPacks.json';
@@ -47,13 +49,20 @@ function putEntry(kits, entry, root) {
 }
 
 async function readPacks({rank, trip, combined, mode}, company) {
+  let namesOnly = false;
   const custom = mode === 'custom';
   if (!['two','single','custom'].includes(mode)) throw Error('Choose an upload format.');
   if (!globalThis.crypto?.subtle) throw Error('Open Admin on HTTPS to verify the files.');
   if (mode === 'two') {
     await verify(rank,rankPacks,company,'Rank Name');
     await verify(trip,tripPacks,company,'Trip Badge');
-  } else if (!custom) await verify(combined,combinedPacks,company,'combined');
+  } else if (!custom) {
+    // Keep both original archive formats intact. A rank-only ZIP can be used
+    // here only for companies without a registered combined pack.
+    const withoutTrips = rankPacks.filter(p=>!combinedPacks.some(t=>same(t.company,p.company)));
+    const item = await verify(combined,[...combinedPacks,...withoutTrips],company,'combined');
+    namesOnly = withoutTrips.includes(item);
+  }
   else if (!combined?.size || combined.size > limit) throw Error('Choose one custom ZIP up to 128 MB.');
   const kits = new Map();
   let size = 0;
@@ -61,19 +70,19 @@ async function readPacks({rank, trip, combined, mode}, company) {
     for (const entry of await readArchive(file)) {
       size += entry.size;
       if (size > 2 * limit) throw Error('Use a smaller batch of images.');
-      putEntry(kits,entry,mode === 'two' ? null : company);
+      putEntry(kits,entry,mode === 'two' || namesOnly ? null : company);
     }
   }
   if (!kits.size) throw Error('This ZIP contains no artwork.');
   const ranks = rankPacks.find(p => same(p.company,company));
   const trips = tripPacks.find(p => same(p.company,company));
-  if (!custom && (!trips || !ranks || kits.size !== ranks.rows.length))
+  if (!custom && ((!namesOnly && !trips) || !ranks || kits.size !== ranks.rows.length))
     throw Error('Missing company rank or trip mapping.');
   const plans = [];
   for (const group of kits.values()) {
     const {kit, designs} = group;
     const row = !custom && ranks.rows.find(r => same(r[1],kit));
-    const tripRow = !custom && trips.rows.find(r => same(r[1],kit));
+    const tripRow = !custom && !namesOnly && trips.rows.find(r => same(r[1],kit));
     if (!custom && (!row || designs.size !== 10 || (tripRow && row.some((value,i) => value !== tripRow[i]))))
       throw Error('Check the rank mapping for ' + kit);
     const assets = new Map();
@@ -101,9 +110,9 @@ async function readPacks({rank, trip, combined, mode}, company) {
     }
     plans.push({kit,slot:custom ? plans.length + 1 : row[0], name:custom ? kit : row[3],
       trip:tripRow?.[4] || '', badges,details, assets, designs:[...designs.values()].sort((a,b)=>a.design.localeCompare(b.design)),
-      sent:new Map(),issue:''});
+      draft:false, extra:mode==='single' && row[0]>20, sent:new Map(),issue:''});
   }
-  if (!plans.some(p=>p.badges)) throw Error('Include at least one TripBadge or use Replace Rank Names.');
+  if (!namesOnly && !plans.some(p=>p.badges)) throw Error('Include at least one TripBadge or use Replace Rank Names.');
   return plans.sort((a,b)=>a.slot-b.slot);
 }
 
@@ -115,6 +124,30 @@ function target(catalog, kit) {
   return item;
 }
 
+const claimed = (catalog,kit) => catalog.some(({before}) =>
+  same(before.Subtype,kit) || same(before.bulkSourceSubtype,kit));
+
+function copyForDraft(row, design, ids, qualities) {
+  const identity = emptyGraphicsLink();
+  while (ids.has(identity.id)) identity.id++;
+  ids.add(identity.id);
+  while (qualities.has(identity.qualityId)) identity.qualityId = emptyGraphicsLink().qualityId;
+  qualities.add(identity.qualityId);
+  // An unassigned trip on a new extra rank must never inherit kit 20's trip.
+  const copy = {...row, id:identity.id,qualityId:identity.qualityId, bulkDesignId:design,
+    trip_batch_image:'',trip_detail_image:'',rankNameImageUrl:''};
+  for (const k of ['_key','_template','templateId','qualityStatus','qcStatus','approved','approvedBy','approvedAt'])
+    delete copy[k];
+  return copy;
+}
+
+function draftFields(p,scope,serial) {
+  return {...INITIAL_FORM, MainType:scope.MainType, Company:scope.Company,
+    SelectType:scope.SelectType, Subtype:p.kit, bulkSourceSubtype:p.kit, serial,
+    Date:'', Active:false, Launched:false, templateAccess:p.source.templateAccess || 'free',
+    Showcase_url:p.source.Showcase_url, ShowCaseForm:p.source.ShowCaseForm || ''};
+}
+
 export async function previewRankTrips(files, scope, company, api) {
   destination(scope);
   if (!normal(company)) throw Error('Choose a company.');
@@ -122,11 +155,23 @@ export async function previewRankTrips(files, scope, company, api) {
   const catalog = rankCatalog(await api.lookup(scope),scope);
   for (const p of plans) {
     try {
-      const {before,pairs} = target(catalog,p.kit);
+      p.draft = p.extra && !claimed(catalog,p.kit);
+      const base = p.draft ? plans.find(q=>q.slot===20) : p;
+      if (!base) throw Error('Kit 20 is required for this draft.');
+      p.sourceKit = base.kit;
+      const {before,pairs} = target(catalog,p.sourceKit);
       p.source = before;
+      p.destinationId = before.id;
+      if (p.draft) {
+        if (!before.Showcase_url || base.issue) throw Error('Check kit 20 and its showcase first.');
+        p.destinationId = await targetId({key:normal(p.kit),before:null},scope);
+        if (catalog.some(({before:d})=>d.id===p.destinationId)) throw Error('Draft ID already in use.');
+      }
       p.indices = new Map();
-      for (const d of p.designs) {
-        const pair = pairs.find(g => same(g.design,d.design));
+      for (const [i,d] of p.designs.entries()) {
+        const sourceDesign = base.designs[i].design;
+        if (p.draft && sourceDesign.slice(-4)!==d.design.slice(-4)) throw Error('Theme mismatch.');
+        const pair = pairs.find(g => same(g.design,sourceDesign));
         if (!pair || !['left','right'].every(side => pair.slots.has(side+':image')) ||
             pair.indices.some(i => !normal(before.GraphicsLink[i].url) && !normal(before.GraphicsLink[i].backgroundVideoUrl)))
           throw Error(d.design + ' needs one unique Left and Right image pair. Check missing or duplicate IDs.');
@@ -137,20 +182,26 @@ export async function previewRankTrips(files, scope, company, api) {
   return {plans,scope:{...scope},company};
 }
 
-export async function saveRankTrips({preview,api,slots,signal,progress=()=>{},saved=()=>{}}) {
+export async function saveRankTrips({preview,api,slots,includeDrafts=false,signal,progress=()=>{},saved=()=>{}}) {
   const {plans,scope} = preview;
   destination(scope);
-  const selected = plans.filter(p=>slots.has(p.slot) && !p.issue && !p.done);
+  const selected = plans.filter(p=>slots.has(p.slot) && !p.issue && !p.done && (!p.draft || includeDrafts===true));
   if (!selected.length) throw Error('Select an available kit.');
   const guard = () => { if (signal?.aborted) throw Error('Paused. Review the remaining kits to resume.'); };
   guard();
   const catalog = rankCatalog(await api.lookup(scope),scope);
   const seen = new Set();
+  let serial = Math.max(0,...catalog.map(x=>Number(x.before.serial)||0));
   for (const p of selected) {
-    const doc = target(catalog,p.kit).before;
-    if (!inScope(doc,scope) || seen.has(doc.id) || doc.id !== p.source.id || !api.matches(doc,p.source))
+    const doc = target(catalog,p.sourceKit).before;
+    const template = plans.find(q=>same(q.kit,p.sourceKit));
+    const expected = template?.savedRecord || p.source;
+    const collision = p.draft && (claimed(catalog,p.kit) ||
+      catalog.some(({before})=>before.id===p.destinationId));
+    if (!inScope(doc,scope) || collision || seen.has(p.destinationId) ||
+        doc.id !== p.source.id || !api.matches(doc,expected))
       throw Error(p.kit + ' changed. Preview the files again.');
-    seen.add(doc.id);
+    seen.add(p.destinationId);
   }
   const total = selected.length;
   let current = 0;
@@ -161,7 +212,7 @@ export async function saveRankTrips({preview,api,slots,signal,progress=()=>{},sa
     const send = async ({entry,original,key,folder}) => {
       if (p.sent.has(key)) return;
       guard();
-      const storagePath = 'templates/' + p.source.id + '/' + folder;
+      const storagePath = 'templates/' + p.destinationId + '/' + folder;
       const asset = original ? {blob:await entry.blob(),extension:'webp',contentType:'image/webp'} :
         await prepareAsset(entry,storagePath);
       guard();
@@ -179,19 +230,27 @@ export async function saveRankTrips({preview,api,slots,signal,progress=()=>{},sa
       if (failure) throw failure.reason;
     }
     guard();
-    const GraphicsLink = p.source.GraphicsLink.map((row,index) => {
+    const ids = new Set(p.source.GraphicsLink.map(row=>row?.id));
+    const qualities = new Set(p.source.GraphicsLink.map(row=>row?.qualityId));
+    const GraphicsLink = [];
+    p.source.GraphicsLink.forEach((row,index) => {
       const d = p.indices.get(index);
-      if (!d) return row;
-      const updated = {...row};
+      if (!d) {
+        if (!p.draft) GraphicsLink.push(row);
+        return;
+      }
+      const updated = p.draft ? copyForDraft(row,d.design,ids,qualities) : {...row};
       for (const key of d.keys) {
         if (!p.sent.get(key)) throw Error('Incomplete upload of ' + d.design);
         updated[p.assets.get(key).field] = p.sent.get(key);
       }
-      return updated;
+      GraphicsLink.push(updated);
     });
-    if (new TextEncoder().encode(JSON.stringify({...p.source,GraphicsLink})).length > 920000)
+    const before = p.draft ? null : p.source;
+    const fields = p.draft ? {...draftFields(p,scope,++serial), GraphicsLink} : {GraphicsLink};
+    if (new TextEncoder().encode(JSON.stringify({...before,...fields})).length > 920000)
       throw Error(p.kit + ' is too large to save safely.');
-    await api.save(p.source.id,p.source,{GraphicsLink});
+    p.savedRecord = await api.save(p.destinationId,before,fields);
     p.done = true;
     current++;
     saved(p);

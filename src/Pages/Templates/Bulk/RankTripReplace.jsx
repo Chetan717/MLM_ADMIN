@@ -68,9 +68,10 @@ function KitRow({plan:p,checked,toggle,disabled,done}) {
     <div className="rt-result">
       {p.issue ? <span className="rr-error">{p.issue}</span> : <>
         {done && <b className="rr-ok">Saved · </b>}
+        {p.draft && <b>Unpublished draft · </b>}
         <b>{p.trip || (p.badges ? p.badges + ' with badge' : 'Rank name only')}</b>
         <small>{p.designs.length} {p.designs.length === 1 ? 'design' : 'designs'} · Left + Right</small>
-        {!p.badges ? <small>Trip unchanged</small> :
+        {!p.badges ? <small>{p.draft ? 'No trip assigned' : 'Existing trip unchanged'}</small> :
           p.details !== p.badges && <small>Missing trip details stay unchanged</small>}
       </>}
     </div>
@@ -79,7 +80,8 @@ function KitRow({plan:p,checked,toggle,disabled,done}) {
 
 function Panel({api,scope,companyName,onSaved,dismiss}) {
   const dialog = useRef(null), task = useRef(null), all = useRef(null);
-  const [mode,setMode] = useState('two');
+  const [mode,setMode] = useState('single');
+  const [includeDrafts,setIncludeDrafts] = useState(false);
   const [files,setFiles] = useState({});
   const [preview,setPreview] = useState(null);
   const [slots,setSlots] = useState(new Set());
@@ -94,7 +96,9 @@ function Panel({api,scope,companyName,onSaved,dismiss}) {
   const [completed,setCompleted] = useState(new Set());
   const savedCount = completed.size;
   const plans = preview?.plans || [];
-  const ready = plans.filter(p=>!completed.has(p.slot) && !p.issue);
+  const eligible = plans.filter(p=>!completed.has(p.slot) && !p.issue);
+  const drafts = eligible.filter(p=>p.draft);
+  const ready = eligible.filter(p=>!p.draft || includeDrafts);
   const selected = ready.filter(p=>slots.has(p.slot));
   const badges = selected.filter(p=>p.badges).length;
   const busy = reading || !!progress;
@@ -123,6 +127,7 @@ function Panel({api,scope,companyName,onSaved,dismiss}) {
   },[uploading]);
 
   function reset(next) {
+    setIncludeDrafts(false);
     setFiles(next);
     setError('');
     setReview(false);
@@ -137,7 +142,7 @@ function Panel({api,scope,companyName,onSaved,dismiss}) {
     try {
       const data = await previewRankTrips({...files,mode},scope,companyName,api);
       setPreview(data);
-      setSlots(new Set(data.plans.filter(p=>!p.issue).map(p=>p.slot)));
+      setSlots(new Set(data.plans.filter(p=>!p.issue && !p.draft).map(p=>p.slot)));
     } catch (e) { setError(e.message || 'Could not read the ZIP.'); }
     finally { setReading(false); }
   }
@@ -150,7 +155,7 @@ function Panel({api,scope,companyName,onSaved,dismiss}) {
     setProgress({name:'Checking templates…',current:0,total:selected.length});
     let first = true;
     try {
-      await saveRankTrips({preview,api,slots,signal:controller.signal,progress:setProgress,
+      await saveRankTrips({preview,api,slots,includeDrafts,signal:controller.signal,progress:setProgress,
         saved:p => {
           setCompleted(old=>new Set(old).add(p.slot));
           if (first) { first=false; onSaved(); }
@@ -183,7 +188,7 @@ function Panel({api,scope,companyName,onSaved,dismiss}) {
         <p>Use one company folder. Include RankName for every design, TripBadge where needed and optionally TripDetail. PNG or WebP. Check the artwork yourself before saving.</p>
         <code>{companyName}/RANK KIT PLATINUM/PLATINUM-001/TripBadge.png</code>
       </div> : <p>{mode==='two' ? 'Choose this company’s original Rank Name and Trips files.' :
-        'Choose the inner Rank-Trip ZIP for this company.'} Keep the ZIPs unopened. Missing trip layers stay unchanged.</p>}
+        'Choose the company ZIP from the 34-company pack. Rank-only ZIPs also work here for companies without a trip pack.'} Keep the ZIPs unopened. Missing trip layers stay unchanged.</p>}
       <div className="rt-files">
         {mode==='two' ? <>{picker('rank','Rank Name ZIP')}{picker('trip','Trip Badge ZIP')}</> :
           picker('combined',mode==='custom' ? 'Custom ZIP' : 'Combined ZIP')}
@@ -191,6 +196,19 @@ function Panel({api,scope,companyName,onSaved,dismiss}) {
           disabled={busy || !canPreview} onClick={inspect}>{reading ? 'Checking…' : preview ? 'Refresh preview' : 'Preview matches'}</button>
       </div>
       {preview && <>
+        {!!drafts.length && <label className="rr-check">
+          <input type="checkbox" disabled={busy} checked={includeDrafts} onChange={e=>{
+            const enabled=e.target.checked;
+            const next=new Set(slots);
+            for (const p of drafts) {
+              if (enabled) next.add(p.slot);
+              else next.delete(p.slot);
+            }
+            setReview(false);setIncludeDrafts(enabled);setSlots(next);
+          }} />
+          <span>Create {drafts.length} unpublished {drafts.length===1?'draft':'drafts'} from kit 20.
+            Check the copied showcase, backgrounds and badges before publishing.</span>
+        </label>}
         <div className="rr-line">
           <label className="rr-check">
             <input type="checkbox" ref={all} aria-label="Select all ranks" disabled={busy || !ready.length}
@@ -207,7 +225,7 @@ function Panel({api,scope,companyName,onSaved,dismiss}) {
           <span>{plans.length} kits · {plans.filter(p=>p.issue).length} blocked</span>
         </div>
         <ul className="rt-list">
-          {plans.map(p=><KitRow key={p.slot} plan={p} done={completed.has(p.slot)} checked={!completed.has(p.slot) && slots.has(p.slot)} disabled={busy}
+          {plans.map(p=><KitRow key={p.slot} plan={p} done={completed.has(p.slot)} checked={!completed.has(p.slot) && slots.has(p.slot)} disabled={busy || (p.draft && !includeDrafts)}
             toggle={()=>{
               const next = new Set(slots);
               if (next.has(p.slot)) next.delete(p.slot); else next.add(p.slot);
@@ -226,6 +244,7 @@ function Panel({api,scope,companyName,onSaved,dismiss}) {
       </div> : !!selected.length && (review ?
         <div className="rr-confirm">
           <strong>{companyName} · {format} · {selected.length} kits</strong>
+          {selected.some(p=>p.draft) && <small>{selected.filter(p=>p.draft).length} new drafts will stay hidden.</small>}
           <p>{selected.map(p=>p.name + (p.trip ? ' (' + p.trip + ')' : '')).join(', ')}</p>
           <div className="rr-line">
             <small>Published designs can change immediately. Each kit saves separately.</small>
